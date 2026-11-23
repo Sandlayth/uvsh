@@ -16,6 +16,7 @@ var (
 	ErrNotFound     = errors.New("not in the catalog")
 	ErrNotDir       = errors.New("not a directory")
 	ErrRootOverlap  = errors.New("overlaps the registered root")
+	ErrHashed       = errors.New("catalog already holds hashes")
 )
 
 // Catalog is what every storage engine provides.
@@ -34,6 +35,16 @@ type Catalog interface {
 	// a multi-step read can't straddle a scan's commit. The Lookup is only
 	// valid during fn.
 	Read(ctx context.Context, fn func(Lookup) error) error
+	// SetPartialSize sets how many leading bytes a partial hash covers. Once
+	// any hash is recorded, changing it fails with ErrHashed: partials of
+	// different sizes can't be compared.
+	SetPartialSize(ctx context.Context, n int64) error
+	// ListUnhashed returns up to limit present files of root, with ids above
+	// after, in id order, that have no valid hash for spec.
+	ListUnhashed(ctx context.Context, root string, spec HashSpec, after int64, limit int) ([]HashJob, error)
+	// RecordHashes stores hs in one transaction, replacing each file's
+	// previous hash for the same algorithm.
+	RecordHashes(ctx context.Context, hs []Hash) error
 	Close() error
 }
 
@@ -45,6 +56,7 @@ type Root struct {
 // Info describes the state of an opened catalog.
 type Info struct {
 	SchemaVersion int
+	PartialSize   int64
 }
 
 type ScanOptions struct {

@@ -121,11 +121,19 @@ func (c *Catalog) Close() error {
 	return errors.Join(c.reader.Close(), c.writer.Close())
 }
 
-// Info reports the schema version.
+// Info reports the schema version and settings.
 func (c *Catalog) Info(ctx context.Context) (catalog.Info, error) {
+	tx, err := c.reader.BeginTx(ctx, nil)
+	if err != nil {
+		return catalog.Info{}, err
+	}
+	defer tx.Rollback()
 	var info catalog.Info
-	if err := c.reader.QueryRowContext(ctx, "PRAGMA user_version").Scan(&info.SchemaVersion); err != nil {
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&info.SchemaVersion); err != nil {
 		return catalog.Info{}, fmt.Errorf("read schema version: %w", err)
+	}
+	if err := tx.QueryRowContext(ctx, "SELECT partial_size FROM settings").Scan(&info.PartialSize); err != nil {
+		return catalog.Info{}, fmt.Errorf("read settings: %w", err)
 	}
 	return info, nil
 }

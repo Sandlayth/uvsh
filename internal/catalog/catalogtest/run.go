@@ -40,6 +40,14 @@ func Run(t *testing.T, open Opener) {
 		{"ListRejects", testListRejects},
 		{"Stat", testStat},
 		{"ReadSnapshot", testReadSnapshot},
+
+		{"PartialSize", testPartialSize},
+		{"ListUnhashedPages", testListUnhashedPages},
+		{"ListUnhashedRejects", testListUnhashedRejects},
+		{"HashLevels", testHashLevels},
+		{"HashStale", testHashStale},
+		{"HashMissing", testHashMissing},
+		{"RecordHashesRejects", testRecordHashesRejects},
 	} {
 		t.Run(tt.name, func(t *testing.T) { tt.test(t, open) })
 	}

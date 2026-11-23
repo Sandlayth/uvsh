@@ -79,7 +79,7 @@ func TestOpenMigratesToLatest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Info: %v", err)
 	}
-	if want := (catalog.Info{SchemaVersion: len(migrations)}); info != want {
+	if want := (catalog.Info{SchemaVersion: len(migrations), PartialSize: 65536}); info != want {
 		t.Errorf("Info = %+v, want %+v", info, want)
 	}
 	var mode string
