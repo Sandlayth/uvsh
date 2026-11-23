@@ -144,12 +144,13 @@ func Hash(ctx context.Context, cat catalog.Catalog, dir string, opts HashOptions
 			// drain until the workers stop
 		case res.err == nil:
 			h := catalog.Hash{EntryID: res.job.ID, Algo: opts.Algo, Size: res.job.Size, ModTime: res.job.ModTime}
-			if opts.Full {
+			// A partial hash of a file no longer than the partial size read it all.
+			if opts.Full || res.job.Size <= info.PartialSize {
 				h.FullDigest = res.digest
 				rep.Bytes += res.job.Size
 			} else {
 				h.PartialDigest = res.digest
-				rep.Bytes += min(res.job.Size, info.PartialSize)
+				rep.Bytes += info.PartialSize
 			}
 			if batch = append(batch, h); len(batch) == opts.BatchSize {
 				if werr = flush(); werr != nil {

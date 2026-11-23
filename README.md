@@ -83,7 +83,9 @@ hash yet or changed since theirs. The files are only read; on Linux their
 access time is left as it was when the system allows it.
 
 - `-full`: hash whole files instead of their first bytes (64 KiB, set per
-  catalog with `init -partial-size` before anything is hashed).
+  catalog with `init -partial-size` before anything is hashed). A file no
+  longer than that is read whole either way, and `-full` doesn't read it
+  again.
 - `-algo name`: `sha1` (default) or `sha256`. Each algorithm's hashes are kept
   apart.
 - `-workers n`: files read at once (default 1). More can help on SSDs or

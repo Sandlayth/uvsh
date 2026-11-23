@@ -48,11 +48,9 @@ func checkHashes(t *testing.T, c catalog.Catalog, root, algo string, full bool, 
 			t.Errorf("%q: %v", f, err)
 			continue
 		}
-		got := h.PartialDigest
-		if full {
-			got = h.FullDigest
-		} else {
-			content = content[:min(int64(len(content)), info.PartialSize)]
+		got := h.FullDigest
+		if !full && int64(len(content)) > info.PartialSize {
+			got, content = h.PartialDigest, content[:info.PartialSize]
 		}
 		if !bytes.Equal(got, sum(content)) {
 			t.Errorf("%q: stored %x, want %x", f, got, sum(content))
@@ -92,6 +90,28 @@ func TestHash(t *testing.T) {
 			t.Errorf("%+v: second run hashed %d, want 0", tt, rep.Hashed)
 		}
 	}
+}
+
+// A partial hash of a file no longer than the partial size covers it all, so
+// it is recorded as full and a full run doesn't read the file again.
+
+func TestHashSmallFiles(t *testing.T) {
+	root, c := scanned(t)
+	const partialSize = 9 // a/b/x.txt's length: it and 4 shorter files fit
+	must(t, c.SetPartialSize(t.Context(), partialSize))
+	rep, err := Hash(t.Context(), c, root, hashOpts(false, 2))
+	must(t, err)
+	if rep.Hashed != len(diskFiles) || rep.Bytes != 9+7+5+5+5+3*partialSize {
+		t.Errorf("partial run: report = %+v, want %d files and %d bytes", rep, len(diskFiles), 9+7+5+5+5+3*partialSize)
+	}
+	checkHashes(t, c, root, digest.Default, false, diskFiles)
+
+	rep, err = Hash(t.Context(), c, root, hashOpts(true, 2))
+	must(t, err)
+	if rep.Hashed != 3 || rep.Bytes != 14+12+10 {
+		t.Errorf("full run: report = %+v, want the 3 longer files and their %d bytes", rep, 14+12+10)
+	}
+	checkHashes(t, c, root, digest.Default, true, diskFiles)
 }
 
 func TestHashSubdir(t *testing.T) {

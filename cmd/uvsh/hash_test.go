@@ -42,8 +42,12 @@ func TestHashRoots(t *testing.T) {
 	if s := cli("hash", "-db", dsn); !strings.Contains(s, "hashed=2 changed=0 errors=0 bytes=6") {
 		t.Errorf("first run summary = %q", s)
 	}
-	if s := cli("hash", "-db", dsn, "-full", "-workers", "2"); !strings.Contains(s, "hashed=2 ") {
+	// Files that short were read whole already.
+	if s := cli("hash", "-db", dsn, "-full"); !strings.Contains(s, "hashed=0 ") {
 		t.Errorf("full run summary = %q", s)
+	}
+	if s := cli("hash", "-db", dsn, "-algo", "sha256", "-workers", "2"); !strings.Contains(s, "hashed=2 ") {
+		t.Errorf("sha256 run summary = %q", s)
 	}
 	if s := cli("hash", "-db", dsn); !strings.Contains(s, "hashed=0 ") {
 		t.Errorf("rerun summary = %q", s)

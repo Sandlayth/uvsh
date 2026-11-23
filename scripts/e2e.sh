@@ -151,18 +151,19 @@ check "hash" "$(recorded_bytes 65536)" "$summary" bytes
 summary=$("$UVSH" hash -db "sqlite:$db" 2>&1 | grep 'hash complete' || true)
 check "rehash" 0 "$summary" hashed
 
-# hash trusts the catalog: a file changed since the scan is only noticed when
-# read, here for its full hash, and waits for the next scan.
-victim=$(find "$DIR/tree/photos/2023" -type f | head -n 1)
-printf x >>"$victim"
+# Files of at most 64 KiB were read whole, so -full only has big/blob.bin
+# left. hash trusts the catalog: a file changed since the scan is only noticed
+# when read, and waits for the next scan.
+printf x >>"$DIR/tree/big/blob.bin"
 summary=$("$UVSH" hash -db "sqlite:$db" -full -workers 4 2>&1 | grep 'hash complete' || true)
 echo "$summary"
-check "hash -full" $((files - 1)) "$summary" hashed
+check "hash -full" 0 "$summary" hashed
 check "hash -full" 1 "$summary" changed
-check "hash -full" $(($(recorded_bytes 999999999999) - $(wc -c <"$victim"))) "$summary" bytes
 "$UVSH" scan -db "sqlite:$db" "$DIR/tree" >/dev/null 2>&1 || true
-summary=$("$UVSH" hash -db "sqlite:$db" -full "$DIR/tree/photos" 2>&1 | grep 'hash complete' || true)
+summary=$("$UVSH" hash -db "sqlite:$db" -full "$DIR/tree/big" 2>&1 | grep 'hash complete' || true)
+echo "$summary"
 check "hash -full after rescanning" 1 "$summary" hashed
+check "hash -full after rescanning" "$(wc -c <"$DIR/tree/big/blob.bin" | tr -d ' ')" "$summary" bytes
 expect "hash of a dir not in the catalog exits 1" exits_1 "$UVSH" hash -db "sqlite:$db" "$DIR"
 
 # Deleting from disk: a complete rescan marks exactly what's gone as missing,
