@@ -26,6 +26,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh init` | Create a catalog, or upgrade its schema. |
 | `uvsh scan` | Walk a directory and record every dir, file and symlink in the catalog. Rescans only write what changed; entries that disappeared are marked missing, never deleted. |
 | `uvsh scan -dry-run` | Walk and print, without a catalog. |
+| `uvsh hash` | Hash the content of scanned files: their first 64 KiB by default, or whole files. Later runs only hash what is new or changed. |
 | `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to. |
 | `uvsh version` | Build information. |
 
@@ -75,6 +76,25 @@ entries newly missing, transactions, elapsed time. Ctrl-C stops the walk and
 still commits what was walked. Entries are only marked missing after a scan
 that walked the whole tree, and never below a directory that couldn't be read.
 
+### `uvsh hash -db dsn [-full] [-algo name] [-workers n] [-buffer bytes] [-batch n] [dir]`
+
+Hashes the files a scan recorded below `dir`, or in every root, that have no
+hash yet or changed since theirs. The files are only read; on Linux their
+access time is left as it was when the system allows it.
+
+- `-full`: hash whole files instead of their first bytes (64 KiB, set per
+  catalog with `init -partial-size` before anything is hashed).
+- `-algo name`: `sha1` (default) or `sha256`. Each algorithm's hashes are kept
+  apart.
+- `-workers n`: files read at once (default 1). More can help on SSDs or
+  several disks; on one spinning disk it usually doesn't.
+- `-buffer bytes`: read size per worker (default 262144).
+- `-batch n`: hashes written per transaction (default 1000).
+
+`hash` trusts the catalog: a file changed on disk since the last scan is
+skipped with a warning when read, and hashed after the next scan. Ctrl-C keeps
+what was hashed; the next run carries on.
+
 ### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [path]`
 
 Lists the directory at `path`, in byte order of names. Without a path, lists
@@ -92,10 +112,14 @@ catalog and from the link's own root only: `[file]`, `[dir]`, `[dangling]`,
 (outside the root, possibly inside another one). `ls` itself never follows
 links.
 
-### `uvsh init -db dsn`
+### `uvsh init -db dsn [-partial-size bytes]`
 
 Creates the catalog if needed and applies schema migrations. A catalog made by
 a newer uvsh is refused rather than misread.
+
+- `-partial-size bytes`: how much of each file a partial hash covers (default
+  65536). It can only change while the catalog holds no hashes, so that all
+  partial hashes stay comparable.
 
 ## Development
 

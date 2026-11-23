@@ -32,6 +32,10 @@ const (
 	sqlTop = `SELECT r.id, e.id FROM roots r JOIN entries e ON e.root_id = r.id AND e.parent_id IS NULL
 		WHERE r.path = ?`
 
+	sqlHashOf = `SELECT h.partial_digest, h.full_digest, h.size, h.mtime_ns
+		FROM hashes h JOIN entries e ON e.id = h.entry_id
+		WHERE h.entry_id = ? AND h.algo = ? AND h.size = e.size AND h.mtime_ns = e.mtime_ns`
+
 	sqlRecordHash = `INSERT INTO hashes (entry_id, algo, partial_digest, full_digest, size, mtime_ns)
 		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (entry_id, algo) DO UPDATE SET partial_digest = excluded.partial_digest,
@@ -122,6 +126,28 @@ func (c *Catalog) RecordHashes(ctx context.Context, hs []catalog.Hash) error {
 		}
 	}
 	return tx.Commit()
+}
+
+func (c *Catalog) HashOf(ctx context.Context, path, algo string) (catalog.Hash, error) {
+	tx, err := c.reader.BeginTx(ctx, nil)
+	if err != nil {
+		return catalog.Hash{}, err
+	}
+	defer tx.Rollback()
+	n, err := catalog.Resolve(ctx, txLookup{tx}, path)
+	if err != nil {
+		return catalog.Hash{}, err
+	}
+	h := catalog.Hash{EntryID: n.ID, Algo: algo}
+	var mtime int64
+	err = tx.QueryRowContext(ctx, sqlHashOf, n.ID, algo).Scan(&h.PartialDigest, &h.FullDigest, &h.Size, &mtime)
+	if errors.Is(err, sql.ErrNoRows) {
+		return catalog.Hash{}, fmt.Errorf("%s: %s hash: %w", path, algo, catalog.ErrNotFound)
+	} else if err != nil {
+		return catalog.Hash{}, err
+	}
+	h.ModTime = time.Unix(0, mtime)
+	return h, nil
 }
 
 // null binds an empty digest as NULL.

@@ -25,6 +25,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "\ncommands:")
 		fmt.Fprintln(stderr, "  init       create or upgrade the catalog")
 		fmt.Fprintln(stderr, "  scan       walk a directory and record it in the catalog")
+		fmt.Fprintln(stderr, "  hash       hash the content of scanned files")
 		fmt.Fprintln(stderr, "  ls         list a directory from the catalog")
 		fmt.Fprintln(stderr, "  version    print build information")
 		fmt.Fprintln(stderr, "\nflags:")
@@ -51,6 +52,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runInit(ctx, cmdArgs, stdout, stderr)
 	case "scan":
 		return runScan(ctx, cmdArgs, stdout, stderr, logger)
+	case "hash":
+		return runHash(ctx, cmdArgs, stderr, logger)
 	case "ls":
 		return runLs(ctx, cmdArgs, stdout, stderr)
 	case "version":

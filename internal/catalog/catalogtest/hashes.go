@@ -218,3 +218,35 @@ func testRecordHashesRejects(t *testing.T, open Opener) {
 		t.Errorf("got %q: a failed RecordHashes kept part of its batch", got)
 	}
 }
+
+func testHashOf(t *testing.T, open Opener) {
+	c := open(t)
+	record(t, c, "/data", 1000, sample)
+	hashAs(t, c, "/data", "a.txt", partial, nil)
+	hashAs(t, c, "/data", "zz.txt", catalog.HashSpec{Algo: "sha256", Full: true}, nil)
+	hashAs(t, c, "/data", "photos/z.txt", partial, func(h *catalog.Hash) { h.Size++ })
+	ctx := t.Context()
+
+	h, err := c.HashOf(ctx, "/data/a.txt", "sha1")
+	must(t, err)
+	if h.Algo != "sha1" || !slices.Equal(h.PartialDigest, []byte{1}) || h.FullDigest != nil || h.Size != 3 || !h.ModTime.Equal(t0) {
+		t.Errorf("a.txt = %+v, want the partial sha1 recorded", h)
+	}
+	h, err = c.HashOf(ctx, "/data/zz.txt", "sha256")
+	must(t, err)
+	if h.PartialDigest != nil || !slices.Equal(h.FullDigest, []byte{2}) {
+		t.Errorf("zz.txt = %+v, want the full sha256 recorded", h)
+	}
+
+	for _, tt := range []struct{ path, algo, why string }{
+		{"/data/a.txt", "sha256", "other algorithm"},
+		{"/data/zz.txt", "sha1", "other algorithm"},
+		{"/data/photos/z.txt", "sha1", "stale"},
+		{"/data/photos/2023/img.jpg", "sha1", "never hashed"},
+		{"/data/nope", "sha1", "no such entry"},
+	} {
+		if _, err := c.HashOf(ctx, tt.path, tt.algo); !errors.Is(err, catalog.ErrNotFound) {
+			t.Errorf("%s %s (%s): error = %v, want ErrNotFound", tt.path, tt.algo, tt.why, err)
+		}
+	}
+}

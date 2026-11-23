@@ -45,6 +45,9 @@ type Catalog interface {
 	// RecordHashes stores hs in one transaction, replacing each file's
 	// previous hash for the same algorithm.
 	RecordHashes(ctx context.Context, hs []Hash) error
+	// HashOf returns the valid hash for algo of the file at path, or
+	// ErrNotFound if it has none.
+	HashOf(ctx context.Context, path, algo string) (Hash, error)
 	Close() error
 }
 

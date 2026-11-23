@@ -140,6 +140,31 @@ expect "ls shows each link's status" [ "$statuses" = "$want_statuses" ]
 exits_1() { "$@" >/dev/null 2>&1 && return 1; [ $? -eq 1 ]; }
 expect "ls of a path not in the catalog exits 1" exits_1 "$UVSH" ls -db "sqlite:$db" "$DIR/tree/nope"
 
+# Hashing: every recorded file once, then nothing until one changes. Bytes
+# read are the first 64 KiB of each file, or all of them with -full.
+recorded_bytes() { find "$DIR/tree" -type f -exec sh -c 'for f; do head -c "$0" "$f"; done' "$1" {} + 2>/dev/null | wc -c | tr -d ' '; }
+summary=$("$UVSH" hash -db "sqlite:$db" 2>&1 | grep 'hash complete' || true)
+echo "$summary"
+check "hash" "$files" "$summary" hashed
+check "hash" 0 "$summary" errors
+check "hash" "$(recorded_bytes 65536)" "$summary" bytes
+summary=$("$UVSH" hash -db "sqlite:$db" 2>&1 | grep 'hash complete' || true)
+check "rehash" 0 "$summary" hashed
+
+# hash trusts the catalog: a file changed since the scan is only noticed when
+# read, here for its full hash, and waits for the next scan.
+victim=$(find "$DIR/tree/photos/2023" -type f | head -n 1)
+printf x >>"$victim"
+summary=$("$UVSH" hash -db "sqlite:$db" -full -workers 4 2>&1 | grep 'hash complete' || true)
+echo "$summary"
+check "hash -full" $((files - 1)) "$summary" hashed
+check "hash -full" 1 "$summary" changed
+check "hash -full" $(($(recorded_bytes 999999999999) - $(wc -c <"$victim"))) "$summary" bytes
+"$UVSH" scan -db "sqlite:$db" "$DIR/tree" >/dev/null 2>&1 || true
+summary=$("$UVSH" hash -db "sqlite:$db" -full "$DIR/tree/photos" 2>&1 | grep 'hash complete' || true)
+check "hash -full after rescanning" 1 "$summary" hashed
+expect "hash of a dir not in the catalog exits 1" exits_1 "$UVSH" hash -db "sqlite:$db" "$DIR"
+
 # Deleting from disk: a complete rescan marks exactly what's gone as missing,
 # and the catalog matches the disk again.
 gone=$(find "$DIR/tree/deep" | wc -l | tr -d ' ')
