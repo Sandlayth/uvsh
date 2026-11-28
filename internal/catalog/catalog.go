@@ -26,6 +26,9 @@ type Catalog interface {
 	// walk of it.
 	BeginScan(ctx context.Context, root string, opts ScanOptions) (ScanWriter, error)
 	Roots(ctx context.Context) ([]Root, error)
+	// Scans returns up to limit scans of root, or of every root if it is "",
+	// with ids below before (0: no bound), newest first.
+	Scans(ctx context.Context, root string, before int64, limit int) ([]Scan, error)
 	// Stat returns the entry at path. Its Path is its base name.
 	Stat(ctx context.Context, path string) (uvsh.Entry, error)
 	// List returns up to limit entries of the dir at path whose names sort
@@ -65,6 +68,8 @@ type Info struct {
 type ScanOptions struct {
 	// BatchSize is how many entries are written per transaction.
 	BatchSize int
+	// Excludes are the patterns the walk applies, kept with the scan's record.
+	Excludes []string
 }
 
 // ScanWriter records one walk. Entries must arrive parents first, as a
@@ -90,9 +95,10 @@ type ScanWriter interface {
 
 // ScanStats counts, per kind, entries inserted, changed or back from missing
 // (Written) and entries already up to date (Unchanged); then the entries
-// newly marked missing and the committed transactions.
+// newly marked missing, the paths skipped and the committed transactions.
 type ScanStats struct {
 	Written, Unchanged map[uvsh.Kind]int
 	Missing            int
+	Skipped            int
 	Batches            int
 }

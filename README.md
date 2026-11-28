@@ -28,6 +28,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh scan -dry-run` | Walk and print, without a catalog. |
 | `uvsh hash` | Hash the content of scanned files: their first 64 KiB by default, or whole files. Later runs only hash what is new or changed. |
 | `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to. |
+| `uvsh scans` | The history of scans: when each ran, how it ended, what it wrote and found missing. |
 | `uvsh version` | Build information. |
 
 ## Quick start
@@ -113,6 +114,16 @@ catalog and from the link's own root only: `[file]`, `[dir]`, `[dangling]`,
 `[loop]` (more than 40 links, as the Linux kernel counts them) or `[outside]`
 (outside the root, possibly inside another one). `ls` itself never follows
 links.
+
+### `uvsh scans -db dsn [-page n] [path]`
+
+Lists the scans of the root holding `path`, or of every root, newest first,
+one per line: id, start time, duration, status, counts, root. The status is
+`complete` (the whole tree was walked), `incomplete` (interrupted) or
+`unfinished` (still running, or the process died). The counts add up dirs,
+files and symlinks; `errors` are the paths that couldn't be read.
+
+- `-page n`: scans fetched per catalog query (default 1000).
 
 ### `uvsh init -db dsn [-partial-size bytes]`
 

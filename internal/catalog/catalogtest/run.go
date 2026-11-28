@@ -34,6 +34,8 @@ func Run(t *testing.T, open Opener) {
 		{"ScanRootOverlap", testScanRootOverlap},
 		{"ScanRootOverlapConcurrent", testScanRootOverlapConcurrent},
 		{"Roots", testRoots},
+		{"Scans", testScans},
+		{"ScansRejects", testScansRejects},
 
 		{"ListPages", testListPages},
 		{"ListInsertBeforeCursor", testListInsertBeforeCursor},

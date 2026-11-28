@@ -182,5 +182,12 @@ expect "ls -R matches scan -dry-run after deleting" same "$DIR/walk.out" "$DIR/t
 summary=$("$UVSH" scan -db "sqlite:$db" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 check "rescan of what's left" 0 "$summary" missing
 
+# Every scan recorded above is kept, newest first, with what it found.
+scans=$("$UVSH" scans -db "sqlite:$db" "$DIR/tree" 2>/dev/null || true)
+expect "scans lists the 5 scans of the tree" [ "$(printf '%s\n' "$scans" | wc -l | tr -d ' ')" = 5 ]
+expect "scans are all complete" [ "$(printf '%s\n' "$scans" | cut -f4 | sort -u)" = complete ]
+check "scans: the one after deleting" $((gone + 1)) " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" missing
+check "scans: the one after deleting" "$errors" " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" errors
+
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed" >&2; exit 1; }
 echo "all checks passed"

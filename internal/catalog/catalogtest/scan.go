@@ -127,14 +127,15 @@ func testScanRejects(t *testing.T, open Opener) {
 	ctx := t.Context()
 
 	for _, tt := range []struct {
-		name  string
-		root  string
-		batch int
+		name string
+		root string
+		opts catalog.ScanOptions
 	}{
-		{"zero batch", "/data", 0},
-		{"relative root", "data", 1000},
+		{"zero batch", "/data", catalog.ScanOptions{}},
+		{"relative root", "data", catalog.ScanOptions{BatchSize: 1000}},
+		{"exclude of two lines", "/data", catalog.ScanOptions{BatchSize: 1000, Excludes: []string{"a\nb"}}},
 	} {
-		if w, err := c.BeginScan(ctx, tt.root, catalog.ScanOptions{BatchSize: tt.batch}); err == nil {
+		if w, err := c.BeginScan(ctx, tt.root, tt.opts); err == nil {
 			w.Abort()
 			t.Errorf("%s: BeginScan succeeded", tt.name)
 		}

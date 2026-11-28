@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/sandlayth/uvsh/internal/catalog"
@@ -40,7 +41,12 @@ const (
 			UNION ALL
 			SELECT e.id, e.parent_id, e.name FROM entries e JOIN sub ON e.parent_id = sub.id)
 		SELECT parent_id, name FROM sub`
-	sqlSeenAll     = `INSERT OR IGNORE INTO %s (parent_id, name) SELECT parent_id, name FROM entries WHERE root_id = ? AND parent_id IS NOT NULL`
+	sqlSeenAll    = `INSERT OR IGNORE INTO %s (parent_id, name) SELECT parent_id, name FROM entries WHERE root_id = ? AND parent_id IS NOT NULL`
+	sqlFinishScan = `UPDATE scans SET finished_ns = ?, complete = ?,
+		dirs_written = ?, files_written = ?, links_written = ?,
+		dirs_unchanged = ?, files_unchanged = ?, links_unchanged = ?,
+		missing = ?, skipped = ?
+		WHERE id = ?`
 	sqlMarkMissing = `UPDATE entries SET missing_since = ?
 		WHERE root_id = ? AND parent_id IS NOT NULL AND missing_since IS NULL
 			AND NOT EXISTS (SELECT 1 FROM %s s WHERE s.parent_id = entries.parent_id AND s.name = entries.name)`
@@ -52,6 +58,11 @@ func (c *Catalog) BeginScan(ctx context.Context, root string, opts catalog.ScanO
 	}
 	if !filepath.IsAbs(root) {
 		return nil, fmt.Errorf("root %q: must be an absolute path", root)
+	}
+	for _, p := range opts.Excludes {
+		if strings.Contains(p, "\n") {
+			return nil, fmt.Errorf("exclude pattern %q: must be one line", p)
+		}
 	}
 	rootID, err := c.registerRoot(ctx, filepath.Clean(root))
 	if err != nil {
@@ -68,8 +79,8 @@ func (c *Catalog) BeginScan(ctx context.Context, root string, opts catalog.ScanO
 	w := &scanWriter{conn: conn, rootID: rootID, batchSize: opts.BatchSize, stats: catalog.ScanStats{
 		Written: map[uvsh.Kind]int{}, Unchanged: map[uvsh.Kind]int{},
 	}}
-	err = conn.QueryRowContext(ctx, `INSERT INTO scans (root_id, started_ns) VALUES (?, ?) RETURNING id`,
-		rootID, time.Now().UnixNano()).Scan(&w.scanID)
+	err = conn.QueryRowContext(ctx, `INSERT INTO scans (root_id, started_ns, excludes) VALUES (?, ?, ?) RETURNING id`,
+		rootID, time.Now().UnixNano(), strings.Join(opts.Excludes, "\n")).Scan(&w.scanID)
 	if err == nil {
 		w.seen = fmt.Sprintf("temp.seen_%d", w.scanID)
 		_, err = conn.ExecContext(ctx, fmt.Sprintf(sqlSeenCreate, w.seen))
@@ -239,6 +250,7 @@ func (w *scanWriter) Skip(ctx context.Context, p string) error {
 	if err != nil {
 		return fmt.Errorf("skip %q: %w", p, err)
 	}
+	w.stats.Skipped++
 	return nil
 }
 
@@ -335,8 +347,11 @@ func (w *scanWriter) close(ctx context.Context, complete bool) error {
 		}
 		w.stats.Missing = int(n)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE scans SET finished_ns = ?, complete = ? WHERE id = ?`,
-		time.Now().UnixNano(), complete, w.scanID); err != nil {
+	st := w.stats
+	if _, err := tx.ExecContext(ctx, sqlFinishScan, time.Now().UnixNano(), complete,
+		st.Written[uvsh.Dir], st.Written[uvsh.File], st.Written[uvsh.Link],
+		st.Unchanged[uvsh.Dir], st.Unchanged[uvsh.File], st.Unchanged[uvsh.Link],
+		st.Missing, st.Skipped, w.scanID); err != nil {
 		return err
 	}
 	return tx.Commit()

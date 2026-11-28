@@ -50,7 +50,7 @@ func Record(ctx context.Context, cat catalog.Catalog, dir string, opts Options) 
 	if err != nil {
 		return Report{}, err
 	}
-	w, err := cat.BeginScan(ctx, root, catalog.ScanOptions{BatchSize: opts.BatchSize})
+	w, err := cat.BeginScan(ctx, root, catalog.ScanOptions{BatchSize: opts.BatchSize, Excludes: opts.Exclude})
 	if err != nil {
 		return Report{}, err
 	}

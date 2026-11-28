@@ -12,13 +12,23 @@ CREATE TABLE roots (
 -- kind, as on disk. root_id is on every row so per-root work needs no
 -- recursive query.
 -- One row per scan. complete is 1 only when the whole tree was walked: only
--- then can an entry the scan didn't see be called missing.
+-- then can an entry the scan didn't see be called missing. The counts are
+-- NULL until the scan finishes.
 CREATE TABLE scans (
 	id          INTEGER PRIMARY KEY,
 	root_id     INTEGER NOT NULL REFERENCES roots(id),
 	started_ns  INTEGER NOT NULL,
 	finished_ns INTEGER,                    -- NULL while running or if aborted
-	complete    INTEGER NOT NULL DEFAULT 0 CHECK (complete IN (0, 1))
+	complete    INTEGER NOT NULL DEFAULT 0 CHECK (complete IN (0, 1)),
+	excludes    TEXT    NOT NULL,           -- the patterns used, one per line
+	dirs_written    INTEGER,
+	files_written   INTEGER,
+	links_written   INTEGER,
+	dirs_unchanged  INTEGER,
+	files_unchanged INTEGER,
+	links_unchanged INTEGER,
+	missing         INTEGER,
+	skipped         INTEGER
 ) STRICT;
 
 CREATE TABLE entries (

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 
@@ -93,8 +94,8 @@ func TestRecordReportsSkipped(t *testing.T) {
 	var skipped []error
 	rep, err := Record(t.Context(), c, root, Options{BatchSize: 1000, OnSkip: func(err error) { skipped = append(skipped, err) }})
 	must(t, err)
-	if rep.Skipped != 1 || len(skipped) != 1 {
-		t.Errorf("skipped = %d, OnSkip got %v; want 1 each", rep.Skipped, skipped)
+	if rep.Skipped != 1 || rep.Stats.Skipped != 1 || len(skipped) != 1 {
+		t.Errorf("skipped = %d, recorded %d, OnSkip got %v; want 1 each", rep.Skipped, rep.Stats.Skipped, skipped)
 	}
 	if _, err := c.Stat(t.Context(), filepath.Join(root, "a/m.txt")); err != nil {
 		t.Errorf("the rest of the walk wasn't recorded: %v", err)
@@ -116,6 +117,18 @@ func TestRecordMarksMissing(t *testing.T) {
 		if _, err := c.Stat(t.Context(), filepath.Join(root, p)); !errors.Is(err, catalog.ErrNotFound) {
 			t.Errorf("Stat(%s) error = %v, want ErrNotFound", p, err)
 		}
+	}
+}
+
+func TestRecordKeepsExcludes(t *testing.T) {
+	root, c := disk(t), open(t)
+	excludes := []string{"*.bin", "empty"}
+	_, err := Record(t.Context(), c, root, Options{BatchSize: 1000, Exclude: excludes})
+	must(t, err)
+	scans, err := c.Scans(t.Context(), root, 0, 10)
+	must(t, err)
+	if len(scans) != 1 || !slices.Equal(scans[0].Excludes, excludes) {
+		t.Errorf("scans = %+v, want one with excludes %q", scans, excludes)
 	}
 }
 
