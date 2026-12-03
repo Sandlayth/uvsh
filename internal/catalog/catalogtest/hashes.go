@@ -238,15 +238,18 @@ func testHashOf(t *testing.T, open Opener) {
 		t.Errorf("zz.txt = %+v, want the full sha256 recorded", h)
 	}
 
-	for _, tt := range []struct{ path, algo, why string }{
-		{"/data/a.txt", "sha256", "other algorithm"},
-		{"/data/zz.txt", "sha1", "other algorithm"},
-		{"/data/photos/z.txt", "sha1", "stale"},
-		{"/data/photos/2023/img.jpg", "sha1", "never hashed"},
-		{"/data/nope", "sha1", "no such entry"},
+	for _, tt := range []struct {
+		path, algo, why string
+		want            error
+	}{
+		{"/data/a.txt", "sha256", "other algorithm", catalog.ErrNotHashed},
+		{"/data/zz.txt", "sha1", "other algorithm", catalog.ErrNotHashed},
+		{"/data/photos/z.txt", "sha1", "stale", catalog.ErrNotHashed},
+		{"/data/photos/2023/img.jpg", "sha1", "never hashed", catalog.ErrNotHashed},
+		{"/data/nope", "sha1", "no such entry", catalog.ErrNotFound},
 	} {
-		if _, err := c.HashOf(ctx, tt.path, tt.algo); !errors.Is(err, catalog.ErrNotFound) {
-			t.Errorf("%s %s (%s): error = %v, want ErrNotFound", tt.path, tt.algo, tt.why, err)
+		if _, err := c.HashOf(ctx, tt.path, tt.algo); !errors.Is(err, tt.want) {
+			t.Errorf("%s %s (%s): error = %v, want %v", tt.path, tt.algo, tt.why, err, tt.want)
 		}
 	}
 }

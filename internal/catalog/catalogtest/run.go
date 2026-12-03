@@ -51,6 +51,8 @@ func Run(t *testing.T, open Opener) {
 		{"HashMissing", testHashMissing},
 		{"RecordHashesRejects", testRecordHashesRejects},
 		{"HashOf", testHashOf},
+		{"FindDuplicates", testFindDuplicates},
+		{"FindDuplicatesRejects", testFindDuplicatesRejects},
 	} {
 		t.Run(tt.name, func(t *testing.T) { tt.test(t, open) })
 	}

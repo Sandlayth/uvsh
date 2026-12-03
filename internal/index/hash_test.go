@@ -122,8 +122,8 @@ func TestHashSubdir(t *testing.T) {
 		t.Errorf("report = %+v, want a/b's 2 files hashed in root %s", rep, root)
 	}
 	checkHashes(t, c, root, digest.Default, false, []string{"a/b/c/deep.txt", "a/b/x.txt"})
-	if _, err := c.HashOf(t.Context(), filepath.Join(root, "a/m.txt"), digest.Default); !errors.Is(err, catalog.ErrNotFound) {
-		t.Errorf("a/m.txt outside a/b: error = %v, want ErrNotFound", err)
+	if _, err := c.HashOf(t.Context(), filepath.Join(root, "a/m.txt"), digest.Default); !errors.Is(err, catalog.ErrNotHashed) {
+		t.Errorf("a/m.txt outside a/b: error = %v, want ErrNotHashed", err)
 	}
 }
 

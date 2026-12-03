@@ -17,6 +17,8 @@ var (
 	ErrNotDir       = errors.New("not a directory")
 	ErrRootOverlap  = errors.New("overlaps the registered root")
 	ErrHashed       = errors.New("catalog already holds hashes")
+	ErrNotHashed    = errors.New("no valid hash")
+	ErrNotFile      = errors.New("not a file")
 )
 
 // Catalog is what every storage engine provides.
@@ -49,8 +51,11 @@ type Catalog interface {
 	// previous hash for the same algorithm.
 	RecordHashes(ctx context.Context, hs []Hash) error
 	// HashOf returns the valid hash for algo of the file at path, or
-	// ErrNotFound if it has none.
+	// ErrNotHashed if it has none.
 	HashOf(ctx context.Context, path, algo string) (Hash, error)
+	// FindDuplicates returns up to limit present files, with ids above after,
+	// in id order, whose content matches the file at path under spec.
+	FindDuplicates(ctx context.Context, path string, spec DuplicateSpec, after int64, limit int) ([]Duplicate, error)
 	Close() error
 }
 

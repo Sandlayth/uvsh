@@ -142,7 +142,7 @@ func (c *Catalog) HashOf(ctx context.Context, path, algo string) (catalog.Hash, 
 	var mtime int64
 	err = tx.QueryRowContext(ctx, sqlHashOf, n.ID, algo).Scan(&h.PartialDigest, &h.FullDigest, &h.Size, &mtime)
 	if errors.Is(err, sql.ErrNoRows) {
-		return catalog.Hash{}, fmt.Errorf("%s: %s hash: %w", path, algo, catalog.ErrNotFound)
+		return catalog.Hash{}, fmt.Errorf("%s: %s: %w", path, algo, catalog.ErrNotHashed)
 	} else if err != nil {
 		return catalog.Hash{}, err
 	}

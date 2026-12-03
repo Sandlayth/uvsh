@@ -27,6 +27,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh scan` | Walk a directory and record every dir, file and symlink in the catalog. Rescans only write what changed; entries that disappeared are marked missing, never deleted. |
 | `uvsh scan -dry-run` | Walk and print, without a catalog. |
 | `uvsh hash` | Hash the content of scanned files: their first 64 KiB by default, or whole files. Later runs only hash what is new or changed. |
+| `uvsh find-duplicates` | The other files with the same content as a file, in its root or in others. |
 | `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to. |
 | `uvsh scans` | The history of scans: when each ran, how it ended, what it wrote and found missing. |
 | `uvsh version` | Build information. |
@@ -97,6 +98,22 @@ access time is left as it was when the system allows it.
 `hash` trusts the catalog: a file changed on disk since the last scan is
 skipped with a warning when read, and hashed after the next scan. Ctrl-C keeps
 what was hashed; the next run carries on.
+
+### `uvsh find-duplicates -db dsn [-algo name] [-enforce-name-matching] [-page n] path`
+
+Lists the files with the same content as the file at `path`, judged from the
+hashes in the catalog, one per line: level, place, path. The level is `same`
+when the file has a full hash, or `maybe` when it only has a partial one: then
+the size and the first bytes match, and `hash -full` can tell. `internal`
+files are in the same root as `path`, `external` ones in another. Files that
+are missing, or changed since their hash, aren't listed. Empty files have no
+duplicates: they hold no content.
+
+- `-algo name`: whose hashes to compare (default `sha1`).
+- `-enforce-name-matching`: duplicates must also have the same name.
+- `-page n`: files fetched per catalog query (default 1000).
+
+A file without a hash for the algorithm is an error: run `uvsh hash` first.
 
 ### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [path]`
 

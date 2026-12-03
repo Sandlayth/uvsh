@@ -23,12 +23,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: uvsh [-log-level level] <command> [args]")
 		fmt.Fprintln(stderr, "\ncommands:")
-		fmt.Fprintln(stderr, "  init       create or upgrade the catalog")
-		fmt.Fprintln(stderr, "  scan       walk a directory and record it in the catalog")
-		fmt.Fprintln(stderr, "  hash       hash the content of scanned files")
-		fmt.Fprintln(stderr, "  ls         list a directory from the catalog")
-		fmt.Fprintln(stderr, "  scans      list the scans of a root")
-		fmt.Fprintln(stderr, "  version    print build information")
+		fmt.Fprintln(stderr, "  init              create or upgrade the catalog")
+		fmt.Fprintln(stderr, "  scan              walk a directory and record it in the catalog")
+		fmt.Fprintln(stderr, "  hash              hash the content of scanned files")
+		fmt.Fprintln(stderr, "  find-duplicates   list the files with the same content as a file")
+		fmt.Fprintln(stderr, "  ls                list a directory from the catalog")
+		fmt.Fprintln(stderr, "  scans             list the scans of a root")
+		fmt.Fprintln(stderr, "  version           print build information")
 		fmt.Fprintln(stderr, "\nflags:")
 		fs.PrintDefaults()
 	}
@@ -55,6 +56,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runScan(ctx, cmdArgs, stdout, stderr, logger)
 	case "hash":
 		return runHash(ctx, cmdArgs, stderr, logger)
+	case "find-duplicates":
+		return runFindDuplicates(ctx, cmdArgs, stdout, stderr, logger)
 	case "ls":
 		return runLs(ctx, cmdArgs, stdout, stderr)
 	case "scans":

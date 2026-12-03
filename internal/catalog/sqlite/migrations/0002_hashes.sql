@@ -21,3 +21,8 @@ CREATE TABLE hashes (
 	PRIMARY KEY (entry_id, algo),
 	CHECK ((partial_digest IS NULL) != (full_digest IS NULL))
 ) STRICT, WITHOUT ROWID;
+
+-- Files with the same content, one seek away. Each index also orders by
+-- entry_id, the primary key, so a page of matches needs no sort.
+CREATE INDEX hashes_full ON hashes (algo, full_digest) WHERE full_digest IS NOT NULL;
+CREATE INDEX hashes_partial ON hashes (algo, size, partial_digest) WHERE partial_digest IS NOT NULL;

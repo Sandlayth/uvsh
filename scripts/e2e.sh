@@ -166,6 +166,24 @@ check "hash -full after rescanning" 1 "$summary" hashed
 check "hash -full after rescanning" "$(wc -c <"$DIR/tree/big/blob.bin" | tr -d ' ')" "$summary" bytes
 expect "hash of a dir not in the catalog exits 1" exits_1 "$UVSH" hash -db "sqlite:$db" "$DIR"
 
+# find-duplicates lists the other files sha1sum gives the same digest. Every
+# file is fully hashed by now, so all of them are "same".
+sums=$DIR/sums
+find "$real" -type f -exec sha1sum {} + 2>/dev/null | sort >"$sums" || true
+dups_match() {
+	want=$(grep "^$(sha1sum "$1" | cut -c1-40) " "$sums" | cut -c43- | grep -vxF "$1" | sed 's/^/same	internal	/' | sort)
+	got=$("$UVSH" find-duplicates -db "sqlite:$db" "$1" 2>/dev/null | sort)
+	[ "$got" = "$want" ]
+}
+for f in $(find "$real/photos" "$real/docs" "$real/big" "$real/.thumbnails" -type f ! -size 0); do
+	expect "find-duplicates ${f#"$real"/}" dups_match "$f"
+done
+img=$real/photos/2023/japan/img_0001.jpg
+expect "find-duplicates of img_0001.jpg finds its copy" [ "$("$UVSH" find-duplicates -db "sqlite:$db" "$img" 2>/dev/null | cut -f3)" = "$real/photos/2023/copy_of_0001.jpg" ]
+expect "find-duplicates -enforce-name-matching drops the copy" [ -z "$("$UVSH" find-duplicates -db "sqlite:$db" -enforce-name-matching "$img" 2>/dev/null)" ]
+empty_warned() { "$UVSH" find-duplicates -db "sqlite:$db" "$real/docs/empty.txt" 2>&1 >/dev/null | grep -q 'empty file'; }
+expect "find-duplicates of an empty file warns" empty_warned
+
 # Deleting from disk: a complete rescan marks exactly what's gone as missing,
 # and the catalog matches the disk again.
 gone=$(find "$DIR/tree/deep" | wc -l | tr -d ' ')
