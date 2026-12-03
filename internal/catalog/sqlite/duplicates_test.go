@@ -47,25 +47,34 @@ func TestFindDuplicatesUsesIndex(t *testing.T) {
 
 func TestListDupsUsesIndex(t *testing.T) {
 	c, _ := openTest(t)
-	rows, err := c.reader.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+sqlListDups,
-		sql.Named("algo", "sha1"), sql.Named("same_name", false), sql.Named("dir", 1),
-		sql.Named("after", ""), sql.Named("n", 10))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var plan []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+	for _, tt := range []struct {
+		query string
+		args  []any
+		page  string
+	}{
+		{sqlListDups, []any{sql.Named("dir", 1), sql.Named("after", "")}, "SEARCH e USING INDEX sqlite_autoindex_entries_1 (parent_id=? AND name>?)"},
+		{sqlListMissing, []any{sql.Named("root", 1), sql.Named("scan", 1), sql.Named("after", 0)}, "SEARCH e USING INDEX entries_missing (root_id=? AND missing_since=? AND rowid>?)"},
+	} {
+		args := append(tt.args, sql.Named("algo", "sha1"), sql.Named("same_name", false), sql.Named("n", 10))
+		rows, err := c.reader.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+tt.query, args...)
+		if err != nil {
 			t.Fatal(err)
 		}
-		plan = append(plan, detail)
-	}
-	// Each file of the page seeks its own size group.
-	all := strings.Join(plan, "\n")
-	if !strings.Contains(all, "SCAN p\nSEARCH c USING INDEX entries_size (size=?)") {
-		t.Errorf("plan:\n%s", all)
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		rows.Close()
+		// The page is one seek, then each of its files seeks its own size
+		// group.
+		all := strings.Join(plan, "\n")
+		if !strings.Contains(all, tt.page) || !strings.Contains(all, "SCAN p\nSEARCH c USING INDEX entries_size (size=?)") {
+			t.Errorf("plan:\n%s", all)
+		}
 	}
 }

@@ -58,6 +58,10 @@ type Catalog interface {
 	ListDups(ctx context.Context, path string, spec DuplicateSpec, after string, limit int) ([]DupEntry, error)
 	// StatDups is Stat with the same counts.
 	StatDups(ctx context.Context, path string, spec DuplicateSpec) (DupEntry, error)
+	// ListMissing returns up to limit non-empty files of root, with ids above
+	// after, in id order, that the complete scan with id scan found missing,
+	// each with where its content is now under spec.
+	ListMissing(ctx context.Context, root string, scan int64, spec DuplicateSpec, after int64, limit int) ([]Missing, error)
 	// FindDuplicates returns up to limit present files, with ids above after,
 	// in id order, whose content matches the file at path under spec.
 	FindDuplicates(ctx context.Context, path string, spec DuplicateSpec, after int64, limit int) ([]Duplicate, error)

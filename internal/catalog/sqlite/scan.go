@@ -18,11 +18,13 @@ const (
 	// No conflict target: it catches both (parent_id, name) and a root's one
 	// top dir. The WHERE makes an unchanged entry a no-op (no page rewrite, no
 	// WAL growth) that returns no row; IS NOT compares NULLs as values. An
-	// entry back from missing is always written, to clear missing_since.
-	sqlUpsert = `INSERT INTO entries (root_id, parent_id, name, kind, size, mtime_ns, target)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+	// entry back from missing is always written, to clear missing_since; its
+	// seen_since becomes this scan. SET reads the row as it was.
+	sqlUpsert = `INSERT INTO entries (root_id, parent_id, name, kind, size, mtime_ns, target, seen_since)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT DO UPDATE SET kind = excluded.kind, size = excluded.size,
-			mtime_ns = excluded.mtime_ns, target = excluded.target, missing_since = NULL
+			mtime_ns = excluded.mtime_ns, target = excluded.target, missing_since = NULL,
+			seen_since = CASE WHEN entries.missing_since IS NULL THEN entries.seen_since ELSE excluded.seen_since END
 		WHERE entries.kind != excluded.kind OR entries.size IS NOT excluded.size
 			OR entries.mtime_ns != excluded.mtime_ns OR entries.target IS NOT excluded.target
 			OR entries.missing_since IS NOT NULL
@@ -227,7 +229,7 @@ func (w *scanWriter) upsert(ctx context.Context, r row) (id int64, written bool,
 		return 0, false, err
 	}
 	err = w.stmts.upsert.QueryRowContext(ctx,
-		w.rootID, r.parent, r.name, string(r.kind), r.size, r.mtime, r.target).Scan(&id)
+		w.rootID, r.parent, r.name, string(r.kind), r.size, r.mtime, r.target, w.scanID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, false, nil
 	}

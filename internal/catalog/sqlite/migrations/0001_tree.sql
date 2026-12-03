@@ -43,6 +43,9 @@ CREATE TABLE entries (
 	-- Rows are never deleted: an entry gone from disk is marked by the
 	-- complete scan that first missed it, and cleared if it comes back.
 	missing_since INTEGER REFERENCES scans(id),
+	-- The scan since which it has been present: the one that inserted it, or
+	-- that saw it back after it went missing.
+	seen_since    INTEGER NOT NULL REFERENCES scans(id),
 	UNIQUE (parent_id, name),
 	CHECK ((kind = 'file') = (size IS NOT NULL)),
 	CHECK ((kind = 'link') = (target IS NOT NULL)),
@@ -56,3 +59,6 @@ CREATE UNIQUE INDEX entries_one_top ON entries (root_id) WHERE parent_id IS NULL
 -- The present files of one size, in every root: the candidates for being
 -- duplicates of each other.
 CREATE INDEX entries_size ON entries (size, root_id) WHERE kind = 'file' AND missing_since IS NULL;
+
+-- What each scan of a root found missing.
+CREATE INDEX entries_missing ON entries (root_id, missing_since) WHERE missing_since IS NOT NULL;

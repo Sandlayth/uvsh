@@ -30,6 +30,8 @@ func Run(t *testing.T, open Opener) {
 		{"Missing", testMissing},
 		{"MissingNeedsCompleteScan", testMissingNeedsCompleteScan},
 		{"SkipKeepsWhatWasRecorded", testSkipKeepsWhatWasRecorded},
+		{"ListMissing", testListMissing},
+		{"ListMissingRejects", testListMissingRejects},
 
 		{"ScanRootOverlap", testScanRootOverlap},
 		{"ScanRootOverlapConcurrent", testScanRootOverlapConcurrent},

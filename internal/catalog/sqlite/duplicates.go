@@ -98,7 +98,8 @@ func (c *Catalog) FindDuplicates(ctx context.Context, path string, spec catalog.
 	return dups, rows.Err()
 }
 
-// sqlDupCounts lists the entries %s selects with, per non-empty file and per
+// sqlDupCounts lists the entries the first %s selects, in the order of the
+// second, with, per non-empty file and per
 // side (its root or the others), its candidates (present files of its size),
 // those with the same full digest, and those a digest rules out. Counting
 // reads each file's size group once.
@@ -127,12 +128,14 @@ const sqlDupCounts = `WITH
 	FROM page p
 		LEFT JOIN counts i ON i.id = p.id AND i.internal
 		LEFT JOIN counts x ON x.id = p.id AND NOT x.internal
-	ORDER BY p.name`
+	ORDER BY %s`
 
 var (
 	sqlListDups = fmt.Sprintf(sqlDupCounts,
-		`e.parent_id = :dir AND e.name > :after AND e.missing_since IS NULL ORDER BY e.name LIMIT :n`)
-	sqlStatDups = fmt.Sprintf(sqlDupCounts, `e.id = :id`)
+		`e.parent_id = :dir AND e.name > :after AND e.missing_since IS NULL ORDER BY e.name LIMIT :n`, `p.name`)
+	sqlStatDups    = fmt.Sprintf(sqlDupCounts, `e.id = :id`, `p.name`)
+	sqlListMissing = fmt.Sprintf(sqlDupCounts, `e.root_id = :root AND e.missing_since = :scan
+		AND e.kind = 'file' AND e.size > 0 AND e.id > :after ORDER BY e.id LIMIT :n`, `p.id`)
 )
 
 func (c *Catalog) ListDups(ctx context.Context, path string, spec catalog.DuplicateSpec, after string, limit int) ([]catalog.DupEntry, error) {
@@ -190,15 +193,20 @@ func (c *Catalog) StatDups(ctx context.Context, path string, spec catalog.Duplic
 
 // scanDupEntry reads a row of sqlDupCounts from a *sql.Row or *sql.Rows.
 func scanDupEntry(r interface{ Scan(...any) error }) (catalog.DupEntry, error) {
+	_, e, err := scanDupRow(r)
+	return e, err
+}
+
+func scanDupRow(r interface{ Scan(...any) error }) (int64, catalog.DupEntry, error) {
 	var e catalog.DupEntry
 	var id, mtime int64
 	var in, ex [3]int // candidates, same, ruled out
 	if err := r.Scan(&id, &e.Path, &e.Kind, &e.Size, &mtime, &e.Target, &e.Counted,
 		&in[0], &in[1], &in[2], &ex[0], &ex[1], &ex[2]); err != nil {
-		return catalog.DupEntry{}, err
+		return 0, catalog.DupEntry{}, err
 	}
 	e.ModTime = time.Unix(0, mtime)
 	e.Internal = catalog.Range{Min: in[1], Max: in[0] - in[2]}
 	e.External = catalog.Range{Min: ex[1], Max: ex[0] - ex[2]}
-	return e, nil
+	return id, e, nil
 }

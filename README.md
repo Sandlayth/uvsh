@@ -29,6 +29,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh hash` | Hash the content of scanned files: their first 64 KiB by default, or whole files. Later runs only hash what is new or changed. |
 | `uvsh find-duplicates` | The other files with the same content as a file, in its root or in others. |
 | `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to; `-dups` shows how many copies each file has, and can keep only the files without one. |
+| `uvsh missing` | What a scan found missing, and whether its content was moved, still has a copy, or is gone. |
 | `uvsh scans` | The history of scans: when each ran, how it ended, what it wrote and found missing. |
 | `uvsh version` | Build information. |
 
@@ -155,6 +156,26 @@ one per line: id, start time, duration, status, counts, root. The status is
 files and symlinks; `errors` are the paths that couldn't be read.
 
 - `-page n`: scans fetched per catalog query (default 1000).
+
+### `uvsh missing -db dsn [-scan id] [-algo name] [-page n] path`
+
+Lists the files that a scan of the root holding `path` found missing and that
+are still missing, by default for the root's last complete scan. Each line
+says where the file's content is now, judged from sizes and hashes in the
+catalog: status, level, path, where.
+
+- `moved`: a file that appeared in that same scan has it (a move or a rename).
+- `copied`: a file that was there before still has it.
+- `gone`: no present file has it.
+- `unknown`: can't tell yet, usually because the files that appeared aren't
+  hashed: run `uvsh hash`, then `missing` again.
+
+The level is `same` when full digests match, or `maybe` when only the size
+and first bytes do. Empty files and dirs aren't listed.
+
+- `-scan id`: the scan to look at, as `uvsh scans` lists it.
+- `-algo name`: whose hashes to compare (default `sha1`).
+- `-page n`: files fetched per catalog query (default 1000).
 
 ### `uvsh init -db dsn [-partial-size bytes]`
 

@@ -29,6 +29,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "  find-duplicates   list the files with the same content as a file")
 		fmt.Fprintln(stderr, "  ls                list a directory from the catalog")
 		fmt.Fprintln(stderr, "  scans             list the scans of a root")
+		fmt.Fprintln(stderr, "  missing           list what a scan found missing, and where its content is now")
 		fmt.Fprintln(stderr, "  version           print build information")
 		fmt.Fprintln(stderr, "\nflags:")
 		fs.PrintDefaults()
@@ -58,6 +59,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runHash(ctx, cmdArgs, stderr, logger)
 	case "find-duplicates":
 		return runFindDuplicates(ctx, cmdArgs, stdout, stderr, logger)
+	case "missing":
+		return runMissing(ctx, cmdArgs, stdout, stderr, logger)
 	case "ls":
 		return runLs(ctx, cmdArgs, stdout, stderr)
 	case "scans":

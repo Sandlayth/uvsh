@@ -196,15 +196,26 @@ expect "ls -R -max-dups 0 lists nothing else" [ "$(printf '%s\n' "$unique" | wc 
 copy_dups=$("$UVSH" ls -db "sqlite:$db" -dups "$real/photos/2023/copy_of_0001.jpg" 2>/dev/null | cut -f5,6)
 expect "ls -dups: copy_of_0001.jpg has one copy, in its root" [ "$copy_dups" = "$(printf '1\t0')" ]
 
-# Deleting from disk: a complete rescan marks exactly what's gone as missing,
-# and the catalog matches the disk again.
+# Deleting and renaming on disk: a complete rescan marks exactly what's gone
+# as missing, and the catalog matches the disk again.
 gone=$(find "$DIR/tree/deep" | wc -l | tr -d ' ')
-victim=$(find "$DIR/tree/photos/2023" -type f | head -n 1)
+victim=$real/photos/2023/copy_of_0001.jpg # japan/img_0001.jpg has the same bytes
 rm -rf "$DIR/tree/deep" && rm -f "$victim"
+mv "$real/docs/readme.txt" "$real/docs/readme-renamed.txt"
 summary=$("$UVSH" scan -db "sqlite:$db" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 echo "$summary"
-check "rescan after deleting" $((gone + 1)) "$summary" missing
-check "rescan after deleting" 0 "$summary" files_written
+check "rescan after deleting" $((gone + 2)) "$summary" missing
+check "rescan after deleting" 1 "$summary" files_written
+
+# missing says where each missing file's content is now; the renamed file
+# only counts as moved once its new path is hashed.
+missing_line() { "$UVSH" missing -db "sqlite:$db" "$real" 2>/dev/null | grep -qxF "$1"; }
+expect "missing: readme.txt unknown before hashing" missing_line "$(printf 'unknown\t-\t%s\t-' "$real/docs/readme.txt")"
+"$UVSH" hash -db "sqlite:$db" >/dev/null 2>&1 || true
+expect "missing: readme.txt moved" missing_line "$(printf 'moved\tsame\t%s\t%s' "$real/docs/readme.txt" "$real/docs/readme-renamed.txt")"
+expect "missing: copy_of_0001.jpg copied" missing_line "$(printf 'copied\tsame\t%s\t%s' "$victim" "$real/photos/2023/japan/img_0001.jpg")"
+expect "missing: leaf.txt gone" missing_line "$(printf 'gone\t-\t%s\t-' "$real/deep/a/b/c/d/e/f/g/h/leaf.txt")"
+expect "missing lists the 3 files, not the dirs" [ "$("$UVSH" missing -db "sqlite:$db" "$real" 2>/dev/null | wc -l | tr -d ' ')" = 3 ]
 expect "ls of a deleted dir exits 1" exits_1 "$UVSH" ls -db "sqlite:$db" "$DIR/tree/deep"
 "$UVSH" scan -dry-run "$DIR/tree" 2>/dev/null | grep -v '^other	' >"$DIR/walk.out" || true
 "$UVSH" ls -db "sqlite:$db" -R "$DIR/tree" 2>&1 | sed "s/$tab\[[a-z]*\]\$//" >"$DIR/tree.out" || true
@@ -216,7 +227,7 @@ check "rescan of what's left" 0 "$summary" missing
 scans=$("$UVSH" scans -db "sqlite:$db" "$DIR/tree" 2>/dev/null || true)
 expect "scans lists the 5 scans of the tree" [ "$(printf '%s\n' "$scans" | wc -l | tr -d ' ')" = 5 ]
 expect "scans are all complete" [ "$(printf '%s\n' "$scans" | cut -f4 | sort -u)" = complete ]
-check "scans: the one after deleting" $((gone + 1)) " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" missing
+check "scans: the one after deleting" $((gone + 2)) " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" missing
 check "scans: the one after deleting" "$errors" " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" errors
 
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed" >&2; exit 1; }
