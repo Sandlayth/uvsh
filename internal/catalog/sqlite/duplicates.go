@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/sandlayth/uvsh/internal/catalog"
 	"github.com/sandlayth/uvsh/internal/uvsh"
@@ -95,4 +96,109 @@ func (c *Catalog) FindDuplicates(ctx context.Context, path string, spec catalog.
 		dups = append(dups, d)
 	}
 	return dups, rows.Err()
+}
+
+// sqlDupCounts lists the entries %s selects with, per non-empty file and per
+// side (its root or the others), its candidates (present files of its size),
+// those with the same full digest, and those a digest rules out. Counting
+// reads each file's size group once.
+const sqlDupCounts = `WITH
+	page AS (
+		SELECT e.id, e.root_id, e.name, e.kind, e.size, e.mtime_ns, e.target,
+			h.partial_digest AS partial, h.full_digest AS full
+		FROM entries e LEFT JOIN hashes h ON h.entry_id = e.id AND h.algo = :algo
+			AND h.size = e.size AND h.mtime_ns = e.mtime_ns
+		WHERE %s),
+	counts AS (
+		SELECT p.id, c.root_id = p.root_id AS internal, count(*) AS candidates,
+			count(CASE WHEN ch.full_digest = p.full THEN 1 END) AS same,
+			count(CASE WHEN p.full IS NOT NULL AND ch.full_digest != p.full THEN 1
+				WHEN p.full IS NULL AND ch.partial_digest != p.partial THEN 1 END) AS ruled_out
+		FROM page p -- CROSS JOIN keeps the page as the outer loop
+		CROSS JOIN entries c ON c.kind = 'file' AND c.missing_since IS NULL AND c.size = p.size AND c.id != p.id
+		LEFT JOIN hashes ch ON ch.entry_id = c.id AND ch.algo = :algo
+			AND ch.size = c.size AND ch.mtime_ns = c.mtime_ns
+		WHERE p.kind = 'file' AND p.size > 0 AND (NOT :same_name OR c.name = p.name)
+		GROUP BY p.id, internal)
+	SELECT p.id, p.name, p.kind, coalesce(p.size, 0), p.mtime_ns, coalesce(p.target, ''),
+		p.kind = 'file' AND p.size > 0,
+		coalesce(i.candidates, 0), coalesce(i.same, 0), coalesce(i.ruled_out, 0),
+		coalesce(x.candidates, 0), coalesce(x.same, 0), coalesce(x.ruled_out, 0)
+	FROM page p
+		LEFT JOIN counts i ON i.id = p.id AND i.internal
+		LEFT JOIN counts x ON x.id = p.id AND NOT x.internal
+	ORDER BY p.name`
+
+var (
+	sqlListDups = fmt.Sprintf(sqlDupCounts,
+		`e.parent_id = :dir AND e.name > :after AND e.missing_since IS NULL ORDER BY e.name LIMIT :n`)
+	sqlStatDups = fmt.Sprintf(sqlDupCounts, `e.id = :id`)
+)
+
+func (c *Catalog) ListDups(ctx context.Context, path string, spec catalog.DuplicateSpec, after string, limit int) ([]catalog.DupEntry, error) {
+	if limit < 1 {
+		return nil, fmt.Errorf("limit %d: must be at least 1", limit)
+	}
+	if spec.Algo == "" {
+		return nil, errors.New("no hash algorithm")
+	}
+	tx, err := c.reader.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	dir, err := catalog.Resolve(ctx, txLookup{tx}, path)
+	if err != nil {
+		return nil, err
+	}
+	if dir.Kind != uvsh.Dir {
+		return nil, fmt.Errorf("%s: %w", path, catalog.ErrNotDir)
+	}
+	rows, err := tx.QueryContext(ctx, sqlListDups, sql.Named("algo", spec.Algo), sql.Named("same_name", spec.SameName),
+		sql.Named("dir", dir.ID), sql.Named("after", after), sql.Named("n", limit))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	entries := make([]catalog.DupEntry, 0, limit)
+	for rows.Next() {
+		e, err := scanDupEntry(rows)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
+}
+
+func (c *Catalog) StatDups(ctx context.Context, path string, spec catalog.DuplicateSpec) (catalog.DupEntry, error) {
+	if spec.Algo == "" {
+		return catalog.DupEntry{}, errors.New("no hash algorithm")
+	}
+	tx, err := c.reader.BeginTx(ctx, nil)
+	if err != nil {
+		return catalog.DupEntry{}, err
+	}
+	defer tx.Rollback()
+	n, err := catalog.Resolve(ctx, txLookup{tx}, path)
+	if err != nil {
+		return catalog.DupEntry{}, err
+	}
+	return scanDupEntry(tx.QueryRowContext(ctx, sqlStatDups, sql.Named("algo", spec.Algo),
+		sql.Named("same_name", spec.SameName), sql.Named("id", n.ID)))
+}
+
+// scanDupEntry reads a row of sqlDupCounts from a *sql.Row or *sql.Rows.
+func scanDupEntry(r interface{ Scan(...any) error }) (catalog.DupEntry, error) {
+	var e catalog.DupEntry
+	var id, mtime int64
+	var in, ex [3]int // candidates, same, ruled out
+	if err := r.Scan(&id, &e.Path, &e.Kind, &e.Size, &mtime, &e.Target, &e.Counted,
+		&in[0], &in[1], &in[2], &ex[0], &ex[1], &ex[2]); err != nil {
+		return catalog.DupEntry{}, err
+	}
+	e.ModTime = time.Unix(0, mtime)
+	e.Internal = catalog.Range{Min: in[1], Max: in[0] - in[2]}
+	e.External = catalog.Range{Min: ex[1], Max: ex[0] - ex[2]}
+	return e, nil
 }

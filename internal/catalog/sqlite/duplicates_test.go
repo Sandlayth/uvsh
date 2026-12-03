@@ -41,3 +41,31 @@ func TestFindDuplicatesUsesIndex(t *testing.T) {
 		}
 	}
 }
+
+// Counting duplicates must read each file's size group from entries_size,
+// not scan the catalog.
+
+func TestListDupsUsesIndex(t *testing.T) {
+	c, _ := openTest(t)
+	rows, err := c.reader.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+sqlListDups,
+		sql.Named("algo", "sha1"), sql.Named("same_name", false), sql.Named("dir", 1),
+		sql.Named("after", ""), sql.Named("n", 10))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	// Each file of the page seeks its own size group.
+	all := strings.Join(plan, "\n")
+	if !strings.Contains(all, "SCAN p\nSEARCH c USING INDEX entries_size (size=?)") {
+		t.Errorf("plan:\n%s", all)
+	}
+}

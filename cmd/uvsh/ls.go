@@ -6,13 +6,16 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"iter"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/sandlayth/uvsh/internal/browse"
 	"github.com/sandlayth/uvsh/internal/catalog"
 	"github.com/sandlayth/uvsh/internal/catalog/backend"
+	"github.com/sandlayth/uvsh/internal/digest"
 	"github.com/sandlayth/uvsh/internal/uvsh"
 )
 
@@ -24,9 +27,15 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 	after := fs.String("after", "", "start after the entries named `name`")
 	limit := fs.Int("limit", 0, "stop after `n` entries (0: no limit)")
 	recursive := fs.Bool("R", false, "list everything below path, depth first, as scan -dry-run prints it")
+	dups := fs.Bool("dups", false, "add each file's duplicates in its own root and in the others")
+	algo := fs.String("algo", digest.Default, "with -dups, whose hashes to compare: "+strings.Join(digest.Algorithms(), ", "))
+	sameName := fs.Bool("enforce-name-matching", false, "with -dups, duplicates must have the same name too")
+	maxDups := fs.Int("max-dups", -1, "only list files with at most `n` known duplicates (implies -dups)")
+	maxExternal := fs.Int("max-external-dups", -1, "only list files with at most `n` known duplicates in other roots (implies -dups)")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: uvsh ls -db dsn [-page n] [-after name] [-limit n] [path]")
-		fmt.Fprintln(stderr, "       uvsh ls -db dsn -R [-page n] path")
+		fmt.Fprintln(stderr, "usage: uvsh ls -db dsn [-page n] [-after name] [-limit n] [dup flags] [path]")
+		fmt.Fprintln(stderr, "       uvsh ls -db dsn -R [-page n] [dup flags] path")
+		fmt.Fprintln(stderr, "\ndup flags: -dups [-algo name] [-enforce-name-matching] [-max-dups n] [-max-external-dups n]")
 		fmt.Fprintln(stderr, "\nList a directory from the catalog, without touching the disk. Without a path,")
 		fmt.Fprintln(stderr, "list the registered roots.")
 		fmt.Fprintln(stderr, "\nflags:")
@@ -38,8 +47,14 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 		}
 		return errUsage
 	}
+	filtered := *maxDups >= 0 || *maxExternal >= 0
+	*dups = *dups || filtered
+	dupOnly := false
+	fs.Visit(func(f *flag.Flag) { dupOnly = dupOnly || f.Name == "algo" || f.Name == "enforce-name-matching" })
 	pageOpts := *after != "" || *limit != 0
-	if *dsn == "" || fs.NArg() > 1 || *page < 1 || *limit < 0 || (fs.NArg() == 0 && (pageOpts || *recursive)) || (*recursive && pageOpts) {
+	if *dsn == "" || fs.NArg() > 1 || *page < 1 || *limit < 0 || (fs.NArg() == 0 && (pageOpts || *recursive || *dups)) ||
+		(*recursive && pageOpts) || (dupOnly && !*dups) || !slices.Contains(digest.Algorithms(), *algo) ||
+		*maxDups < -1 || *maxExternal < -1 {
 		fs.Usage()
 		return errUsage
 	}
@@ -66,23 +81,53 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 	if err != nil {
 		return err
 	}
-	// show prints e, found at p; a link gets its status as a fifth column.
-	show := func(p string, e uvsh.Entry) error {
-		tag := ""
+	spec := catalog.DuplicateSpec{Algo: *algo, SameName: *sameName}
+	// Without -dups, entries come without counts and print as before.
+	list, tree, stat := browse.ListDups, browse.TreeDups, cat.StatDups
+	if !*dups {
+		list = func(ctx context.Context, cat catalog.Catalog, p string, _ catalog.DuplicateSpec, after string, page int) iter.Seq2[catalog.DupEntry, error] {
+			return uncounted(browse.List(ctx, cat, p, after, page))
+		}
+		tree = func(ctx context.Context, cat catalog.Catalog, p string, _ catalog.DuplicateSpec, page int) iter.Seq2[catalog.DupEntry, error] {
+			return uncounted(browse.Tree(ctx, cat, p, page))
+		}
+		stat = func(ctx context.Context, p string, _ catalog.DuplicateSpec) (catalog.DupEntry, error) {
+			e, err := cat.Stat(ctx, p)
+			return catalog.DupEntry{Entry: e}, err
+		}
+	}
+	// keep says whether e passes the filters.
+	keep := func(e catalog.DupEntry) bool {
+		if !filtered {
+			return true
+		}
+		return e.Counted && (*maxDups < 0 || e.Internal.Min+e.External.Min <= *maxDups) &&
+			(*maxExternal < 0 || e.External.Min <= *maxExternal)
+	}
+	// show prints e, found at p, if it passes the filters. A link gets its
+	// status as a fifth column; -dups adds two more.
+	show := func(p string, e catalog.DupEntry) (bool, error) {
+		if !keep(e) {
+			return false, nil
+		}
+		var tags []string
 		if e.Kind == uvsh.Link {
 			s, err := browse.ResolveLink(ctx, cat, p, e.Target)
 			if err != nil {
-				return err
+				return false, err
 			}
-			tag = "[" + s.String() + "]"
+			tags = append(tags, "["+s.String()+"]")
 		}
-		printEntry(stdout, e, tag)
-		return nil
+		if *dups {
+			tags = append(tags, dupCount(e.Counted, e.Internal), dupCount(e.Counted, e.External))
+		}
+		printEntry(stdout, e.Entry, strings.Join(tags, "\t"))
+		return true, nil
 	}
 
 	if *recursive {
 		first := true
-		for e, err := range browse.Tree(ctx, cat, dir, *page) {
+		for e, err := range tree(ctx, cat, dir, spec, *page) {
 			if err != nil {
 				return err
 			}
@@ -91,7 +136,7 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 				p = dir // a non-dir: Tree yields just it, under its base name
 			}
 			first = false
-			if err := show(p, e); err != nil {
+			if _, err := show(p, e); err != nil {
 				return err
 			}
 		}
@@ -101,22 +146,47 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 		*page = min(*page, *limit)
 	}
 	printed := 0
-	for e, err := range browse.List(ctx, cat, dir, *after, *page) {
+	for e, err := range list(ctx, cat, dir, spec, *after, *page) {
 		if errors.Is(err, catalog.ErrNotDir) && printed == 0 {
-			if e, err = cat.Stat(ctx, dir); err != nil {
+			if e, err = stat(ctx, dir, spec); err != nil {
 				return err
 			}
-			return show(dir, e)
+			_, err = show(dir, e)
+			return err
 		}
 		if err != nil {
 			return err
 		}
-		if err := show(filepath.Join(dir, e.Path), e); err != nil {
+		shown, err := show(filepath.Join(dir, e.Path), e)
+		if err != nil {
 			return err
 		}
-		if printed++; printed == *limit {
-			break
+		if shown {
+			if printed++; printed == *limit {
+				break
+			}
 		}
 	}
 	return nil
+}
+
+func uncounted(seq iter.Seq2[uvsh.Entry, error]) iter.Seq2[catalog.DupEntry, error] {
+	return func(yield func(catalog.DupEntry, error) bool) {
+		for e, err := range seq {
+			if !yield(catalog.DupEntry{Entry: e}, err) {
+				return
+			}
+		}
+	}
+}
+
+// dupCount prints r as "n", or "min-max" when unsure; "-" when not counted.
+func dupCount(counted bool, r catalog.Range) string {
+	switch {
+	case !counted:
+		return "-"
+	case r.Min == r.Max:
+		return fmt.Sprint(r.Min)
+	}
+	return fmt.Sprintf("%d-%d", r.Min, r.Max)
 }

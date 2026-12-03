@@ -97,3 +97,20 @@ func TestList(t *testing.T) {
 func sameEntry(a, b uvsh.Entry) bool {
 	return a.Path == b.Path && a.Kind == b.Kind && a.Size == b.Size && a.Target == b.Target && a.ModTime.Equal(b.ModTime)
 }
+
+func TestTreeDupsMatchesTree(t *testing.T) {
+	root, c := disk(t), open(t)
+	_, err := index.Record(t.Context(), c, root, index.Options{BatchSize: 1000})
+	must(t, err)
+	want := collect(t, Tree(t.Context(), c, root, 1000))
+	for _, page := range []int{1, 1000} {
+		var got []uvsh.Entry
+		for e, err := range TreeDups(t.Context(), c, root, catalog.DuplicateSpec{Algo: "sha1"}, page) {
+			must(t, err)
+			got = append(got, e.Entry)
+		}
+		if !slices.EqualFunc(got, want, sameEntry) {
+			t.Errorf("page %d:\n got %v\nwant %v", page, got, want)
+		}
+	}
+}

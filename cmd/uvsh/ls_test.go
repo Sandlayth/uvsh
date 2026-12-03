@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,80 @@ func TestLsNotFound(t *testing.T) {
 	for _, p := range []string{root + "/nope", "/elsewhere", root + "/a.txt/below"} {
 		if _, err := ls(t, "-db", dsn, p); !errors.Is(err, catalog.ErrNotFound) {
 			t.Errorf("ls %s: error = %v, want ErrNotFound", p, err)
+		}
+	}
+}
+
+func TestLsDupsUsage(t *testing.T) {
+	runCLICases(t, []cliCase{
+		{name: "rejects -dups without a path", args: []string{"uvsh", "ls", "-db", "sqlite:x.db", "-dups"}, wantErr: errUsage, wantStderr: "usage: uvsh ls"},
+		{name: "rejects -algo without -dups", args: []string{"uvsh", "ls", "-db", "sqlite:x.db", "-algo", "sha256", "/data"}, wantErr: errUsage, wantStderr: "usage: uvsh ls"},
+		{name: "rejects name matching without -dups", args: []string{"uvsh", "ls", "-db", "sqlite:x.db", "-enforce-name-matching", "/data"}, wantErr: errUsage, wantStderr: "usage: uvsh ls"},
+		{name: "rejects an unknown algorithm", args: []string{"uvsh", "ls", "-db", "sqlite:x.db", "-dups", "-algo", "md5", "/data"}, wantErr: errUsage, wantStderr: "usage: uvsh ls"},
+		{name: "rejects a negative maximum", args: []string{"uvsh", "ls", "-db", "sqlite:x.db", "-max-dups", "-2", "/data"}, wantErr: errUsage, wantStderr: "usage: uvsh ls"},
+	})
+}
+
+func TestLsDups(t *testing.T) {
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	dsn := "sqlite:" + filepath.Join(t.TempDir(), "catalog.db")
+	one, two := filepath.Join(tmp, "one"), filepath.Join(tmp, "two")
+	for dir, files := range map[string]map[string]string{
+		one: {"a.txt": "same", "b.txt": "same", "c.txt": "pair", "d.txt": "pair", "other.txt": "diff", "empty": "", "solo.txt": "size of its own"},
+		two: {"a.txt": "same"},
+	} {
+		must(t, os.MkdirAll(dir, 0o755))
+		for name, content := range files {
+			must(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
+		}
+	}
+	cli := func(args ...string) string {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if err := run(t.Context(), append([]string{"uvsh"}, args...), &stdout, &stderr); err != nil {
+			t.Fatalf("%q: %v, stderr = %q", args, err, stderr.String())
+		}
+		return stdout.String()
+	}
+	// counts reduces ls output to "name internal external" per line.
+	counts := func(out string) []string {
+		var got []string
+		for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+			if f := strings.Split(line, "\t"); len(f) == 6 {
+				got = append(got, f[3]+" "+f[4]+" "+f[5])
+			} else if line != "" {
+				got = append(got, line)
+			}
+		}
+		return got
+	}
+	cli("scan", "-db", dsn, one)
+	cli("scan", "-db", dsn, two)
+
+	// Before hashing, only sizes tell.
+	want := []string{"a.txt 0-4 0-1", "b.txt 0-4 0-1", "c.txt 0-4 0-1", "d.txt 0-4 0-1", "empty - -", "other.txt 0-4 0-1", "solo.txt 0 0"}
+	if got := counts(cli("ls", "-db", dsn, "-dups", one)); !slices.Equal(got, want) {
+		t.Errorf("before hashing:\n got %q\nwant %q", got, want)
+	}
+
+	cli("hash", "-db", dsn)
+	for _, tt := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"hashed", []string{"-dups", one}, []string{"a.txt 1 1", "b.txt 1 1", "c.txt 1 0", "d.txt 1 0", "empty - -", "other.txt 0 0", "solo.txt 0 0"}},
+		{"same name", []string{"-enforce-name-matching", "-dups", one}, []string{"a.txt 0 1", "b.txt 0 0", "c.txt 0 0", "d.txt 0 0", "empty - -", "other.txt 0 0", "solo.txt 0 0"}},
+		{"no copy", []string{"-max-dups", "0", one}, []string{"other.txt 0 0", "solo.txt 0 0"}},
+		{"no external copy", []string{"-max-external-dups", "0", one}, []string{"c.txt 1 0", "d.txt 1 0", "other.txt 0 0", "solo.txt 0 0"}},
+		{"recursive", []string{"-R", "-max-dups", "0", one}, []string{"other.txt 0 0", "solo.txt 0 0"}},
+		{"limit counts what is shown", []string{"-max-dups", "0", "-limit", "1", "-page", "1", one}, []string{"other.txt 0 0"}},
+		{"a file", []string{"-dups", filepath.Join(one, "a.txt")}, []string{"a.txt 1 1"}},
+		{"a file filtered out", []string{"-max-dups", "0", filepath.Join(one, "a.txt")}, nil},
+	} {
+		if got := counts(cli(append([]string{"ls", "-db", dsn}, tt.args...)...)); !slices.Equal(got, tt.want) {
+			t.Errorf("%s:\n got %q\nwant %q", tt.name, got, tt.want)
 		}
 	}
 }

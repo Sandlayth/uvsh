@@ -52,3 +52,7 @@ CREATE TABLE entries (
 -- UNIQUE treats NULLs as distinct, so (parent_id, name) alone would allow
 -- several top dirs per root.
 CREATE UNIQUE INDEX entries_one_top ON entries (root_id) WHERE parent_id IS NULL;
+
+-- The present files of one size, in every root: the candidates for being
+-- duplicates of each other.
+CREATE INDEX entries_size ON entries (size, root_id) WHERE kind = 'file' AND missing_since IS NULL;

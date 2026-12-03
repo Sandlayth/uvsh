@@ -150,6 +150,9 @@ check "hash" 0 "$summary" errors
 check "hash" "$(recorded_bytes 65536)" "$summary" bytes
 summary=$("$UVSH" hash -db "sqlite:$db" 2>&1 | grep 'hash complete' || true)
 check "rehash" 0 "$summary" hashed
+# Only blob.bin's first bytes are hashed, but no other file has its size.
+blob_dups=$("$UVSH" ls -db "sqlite:$db" -dups "$real/big/blob.bin" 2>/dev/null | cut -f5,6)
+expect "ls -dups: blob.bin has no copy, by its size" [ "$blob_dups" = "$(printf '0\t0')" ]
 
 # Files of at most 64 KiB were read whole, so -full only has big/blob.bin
 # left. hash trusts the catalog: a file changed since the scan is only noticed
@@ -183,6 +186,15 @@ expect "find-duplicates of img_0001.jpg finds its copy" [ "$("$UVSH" find-duplic
 expect "find-duplicates -enforce-name-matching drops the copy" [ -z "$("$UVSH" find-duplicates -db "sqlite:$db" -enforce-name-matching "$img" 2>/dev/null)" ]
 empty_warned() { "$UVSH" find-duplicates -db "sqlite:$db" "$real/docs/empty.txt" 2>&1 >/dev/null | grep -q 'empty file'; }
 expect "find-duplicates of an empty file warns" empty_warned
+
+# ls -R -max-dups 0 lists the non-empty files whose digest no other file has.
+find "$real" -type f ! -size 0 -exec sha1sum {} + 2>/dev/null | sort >"$sums.nonempty" || true
+want_unique=$(cut -c1-40 "$sums.nonempty" | uniq -u | wc -l | tr -d ' ')
+unique=$("$UVSH" ls -db "sqlite:$db" -R -max-dups 0 "$real" 2>/dev/null || true)
+expect "ls -R -max-dups 0 lists the $want_unique files with a digest of their own" [ "$(printf '%s\n' "$unique" | grep -c "	0	0$")" = "$want_unique" ]
+expect "ls -R -max-dups 0 lists nothing else" [ "$(printf '%s\n' "$unique" | wc -l | tr -d ' ')" = "$want_unique" ]
+copy_dups=$("$UVSH" ls -db "sqlite:$db" -dups "$real/photos/2023/copy_of_0001.jpg" 2>/dev/null | cut -f5,6)
+expect "ls -dups: copy_of_0001.jpg has one copy, in its root" [ "$copy_dups" = "$(printf '1\t0')" ]
 
 # Deleting from disk: a complete rescan marks exactly what's gone as missing,
 # and the catalog matches the disk again.

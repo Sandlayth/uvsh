@@ -53,6 +53,11 @@ type Catalog interface {
 	// HashOf returns the valid hash for algo of the file at path, or
 	// ErrNotHashed if it has none.
 	HashOf(ctx context.Context, path, algo string) (Hash, error)
+	// ListDups is List with, for each non-empty file, how many duplicates
+	// under spec it has in its own root and in the others.
+	ListDups(ctx context.Context, path string, spec DuplicateSpec, after string, limit int) ([]DupEntry, error)
+	// StatDups is Stat with the same counts.
+	StatDups(ctx context.Context, path string, spec DuplicateSpec) (DupEntry, error)
 	// FindDuplicates returns up to limit present files, with ids above after,
 	// in id order, whose content matches the file at path under spec.
 	FindDuplicates(ctx context.Context, path string, spec DuplicateSpec, after int64, limit int) ([]Duplicate, error)

@@ -53,6 +53,8 @@ func Run(t *testing.T, open Opener) {
 		{"HashOf", testHashOf},
 		{"FindDuplicates", testFindDuplicates},
 		{"FindDuplicatesRejects", testFindDuplicatesRejects},
+		{"ListDups", testListDups},
+		{"StatDups", testStatDups},
 	} {
 		t.Run(tt.name, func(t *testing.T) { tt.test(t, open) })
 	}

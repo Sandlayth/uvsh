@@ -21,7 +21,9 @@ var contents = tree{
 	{"b/other.txt", 3, t0}, // other content
 	{"c.bin", 100, t0},     // partial, same size
 	{"d.bin", 200, t0},     // partial, other size
+	{"e.bin", 100, t0},     // partial, same size, other first bytes
 	{"empty", 0, t0},
+	{"f.bin", 100, t0},   // full only, same size as the partial ones
 	{"gone.txt", 3, t0},  // missing
 	{"stale.txt", 3, t0}, // changed since hashed
 	{"two.txt", 3, t0},   // hashed with another algorithm
@@ -81,6 +83,8 @@ func recordContents(t *testing.T, c catalog.Catalog) {
 	for _, p := range []string{"b/big.bin", "c.bin", "d.bin"} {
 		digest("/data", p, partial, 'P', nil)
 	}
+	digest("/data", "e.bin", partial, 'Q', nil)
+	digest("/data", "f.bin", full, 'F', nil)
 	for _, p := range []string{"empty", "b/empty"} {
 		digest("/data", p, full, 'E', nil)
 	}
@@ -144,5 +148,105 @@ func testFindDuplicatesRejects(t *testing.T, open Opener) {
 	}
 	if _, err := c.FindDuplicates(ctx, "/data/a.txt", sha1, 0, 0); err == nil {
 		t.Error("limit 0 succeeded")
+	}
+}
+
+func dupLine(e catalog.DupEntry) string {
+	if !e.Counted {
+		return e.Path + " - -"
+	}
+	r := func(r catalog.Range) string {
+		if r.Min == r.Max {
+			return fmt.Sprint(r.Min)
+		}
+		return fmt.Sprintf("%d-%d", r.Min, r.Max)
+	}
+	return e.Path + " " + r(e.Internal) + " " + r(e.External)
+}
+
+// listDups pages through dir and returns "name internal external" for each
+// entry.
+func listDups(t *testing.T, c catalog.Catalog, dir string, spec catalog.DuplicateSpec, page int) []string {
+	t.Helper()
+	var got []string
+	var after string
+	for {
+		entries, err := c.ListDups(t.Context(), dir, spec, after, page)
+		if err != nil {
+			t.Fatalf("ListDups(%s, %+v): %v", dir, spec, err)
+		}
+		for _, e := range entries {
+			got = append(got, dupLine(e))
+		}
+		if len(entries) < page {
+			return got
+		}
+		after = entries[len(entries)-1].Path
+	}
+}
+
+// Size alone, a partial or a full digest can each rule a file out; what
+// nothing rules out widens the range.
+
+func testListDups(t *testing.T, open Opener) {
+	c := open(t)
+	recordContents(t, c)
+	sha1 := catalog.DuplicateSpec{Algo: "sha1"}
+	for _, tt := range []struct {
+		dir  string
+		spec catalog.DuplicateSpec
+		want []string
+	}{
+		{"/data", sha1, []string{
+			"a.txt 2-4 1", // 2 same; other.txt ruled out; stale.txt and two.txt unknown
+			"b - -",       // not a file
+			"c.bin 0-2 0", // big.bin may match, e.bin is ruled out, f.bin can't be compared
+			"d.bin 0 0",   // its size is unique
+			"e.bin 0-1 0", // big.bin and c.bin ruled out
+			"empty - -",   // no content
+			"f.bin 0-3 0", // the partial ones can't be compared with it
+			"stale.txt 0-5 0-1",
+			"two.txt 0-5 0-1", // hashed with sha256 only
+		}},
+		{"/data/b", sha1, []string{
+			"a.txt 2-4 1", "big.bin 0-2 0", "copy.txt 2-4 1", "empty - -", "other.txt 0-2 0"}},
+		{"/data", catalog.DuplicateSpec{Algo: "sha1", SameName: true}, []string{
+			"a.txt 1 1", "b - -", "c.bin 0 0", "d.bin 0 0", "e.bin 0 0", "empty - -", "f.bin 0 0", "stale.txt 0 0", "two.txt 0 0"}},
+		{"/other", sha1, []string{"a.txt 0 3-5"}}, // alone in its root
+	} {
+		for _, page := range []int{1, 2, 1000} {
+			if got := listDups(t, c, tt.dir, tt.spec, page); !slices.Equal(got, tt.want) {
+				t.Errorf("%s %+v, page %d:\n got %q\nwant %q", tt.dir, tt.spec, page, got, tt.want)
+			}
+		}
+	}
+}
+
+func testStatDups(t *testing.T, open Opener) {
+	c := open(t)
+	recordContents(t, c)
+	ctx := t.Context()
+	sha1 := catalog.DuplicateSpec{Algo: "sha1"}
+	for path, want := range map[string]string{
+		"/data/a.txt":     "a.txt 2-4 1",
+		"/data/b/big.bin": "big.bin 0-2 0",
+		"/data/b":         "b - -",
+	} {
+		e, err := c.StatDups(ctx, path, sha1)
+		must(t, err)
+		if got := dupLine(e); got != want || e.Size != stat(t, c, path).Size {
+			t.Errorf("StatDups(%s) = %q, %+v; want %q", path, got, e, want)
+		}
+	}
+	for _, p := range []string{"/data/nope", "/data/gone.txt"} {
+		if _, err := c.StatDups(ctx, p, sha1); !errors.Is(err, catalog.ErrNotFound) {
+			t.Errorf("StatDups(%s) error = %v, want ErrNotFound", p, err)
+		}
+	}
+	if _, err := c.ListDups(ctx, "/data/a.txt", sha1, "", 10); !errors.Is(err, catalog.ErrNotDir) {
+		t.Errorf("ListDups(file) error = %v, want ErrNotDir", err)
+	}
+	if _, err := c.ListDups(ctx, "/data", catalog.DuplicateSpec{}, "", 10); err == nil {
+		t.Error("ListDups without an algorithm succeeded")
 	}
 }

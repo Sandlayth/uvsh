@@ -28,7 +28,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh scan -dry-run` | Walk and print, without a catalog. |
 | `uvsh hash` | Hash the content of scanned files: their first 64 KiB by default, or whole files. Later runs only hash what is new or changed. |
 | `uvsh find-duplicates` | The other files with the same content as a file, in its root or in others. |
-| `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to. |
+| `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to; `-dups` shows how many copies each file has, and can keep only the files without one. |
 | `uvsh scans` | The history of scans: when each ran, how it ended, what it wrote and found missing. |
 | `uvsh version` | Build information. |
 
@@ -115,7 +115,7 @@ duplicates: they hold no content.
 
 A file without a hash for the algorithm is an error: run `uvsh hash` first.
 
-### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [path]`
+### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [-R] [-dups [-algo name] [-enforce-name-matching]] [-max-dups n] [-max-external-dups n] [path]`
 
 Lists the directory at `path`, in byte order of names. Without a path, lists
 the registered roots. `-R` lists everything below `path`, depth first, in the
@@ -131,6 +131,20 @@ catalog and from the link's own root only: `[file]`, `[dir]`, `[dangling]`,
 `[loop]` (more than 40 links, as the Linux kernel counts them) or `[outside]`
 (outside the root, possibly inside another one). `ls` itself never follows
 links.
+
+`-dups` adds two columns: how many duplicates each file has in its own root,
+then in the other roots, judged from sizes and hashes in the catalog. A count
+is exact (`2`) or, when the catalog can't tell, a range (`0-3`): files of the
+same size that aren't hashed, or hashed in a way that can't be compared, may
+or may not be copies. A size no other file has, or a digest no other file of
+that size has, proves there is none, so even a partial hash can give `0`.
+Dirs, links and empty files show `-`.
+
+- `-algo name`: whose hashes to compare (default `sha1`).
+- `-enforce-name-matching`: duplicates must also have the same name.
+- `-max-dups n`: only list files with at most `n` duplicates known for sure,
+  counting both columns. `-max-dups 0` lists what has no known copy anywhere.
+- `-max-external-dups n`: the same, counting only other roots.
 
 ### `uvsh scans -db dsn [-page n] [path]`
 
