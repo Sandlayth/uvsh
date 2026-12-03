@@ -32,9 +32,13 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 	sameName := fs.Bool("enforce-name-matching", false, "with -dups, duplicates must have the same name too")
 	maxDups := fs.Int("max-dups", -1, "only list files with at most `n` known duplicates (implies -dups)")
 	maxExternal := fs.Int("max-external-dups", -1, "only list files with at most `n` known duplicates in other roots (implies -dups)")
+	missing := fs.Bool("missing", false, "list the files at or below path that went missing and whose content may be lost")
+	since := fs.Int64("since", 0, "with -missing, only what the scans from this `id` on found missing")
+	all := fs.Bool("all", false, "with -missing, also the files whose content was moved or copied")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: uvsh ls -db dsn [-page n] [-after name] [-limit n] [dup flags] [path]")
 		fmt.Fprintln(stderr, "       uvsh ls -db dsn -R [-page n] [dup flags] path")
+		fmt.Fprintln(stderr, "       uvsh ls -db dsn -missing [-since id] [-all] [-algo name] [-page n] path")
 		fmt.Fprintln(stderr, "\ndup flags: -dups [-algo name] [-enforce-name-matching] [-max-dups n] [-max-external-dups n]")
 		fmt.Fprintln(stderr, "\nList a directory from the catalog, without touching the disk. Without a path,")
 		fmt.Fprintln(stderr, "list the registered roots.")
@@ -49,11 +53,13 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 	}
 	filtered := *maxDups >= 0 || *maxExternal >= 0
 	*dups = *dups || filtered
-	dupOnly := false
-	fs.Visit(func(f *flag.Flag) { dupOnly = dupOnly || f.Name == "algo" || f.Name == "enforce-name-matching" })
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	pageOpts := *after != "" || *limit != 0
-	if *dsn == "" || fs.NArg() > 1 || *page < 1 || *limit < 0 || (fs.NArg() == 0 && (pageOpts || *recursive || *dups)) ||
-		(*recursive && pageOpts) || (dupOnly && !*dups) || !slices.Contains(digest.Algorithms(), *algo) ||
+	if *dsn == "" || fs.NArg() > 1 || *page < 1 || *limit < 0 || (fs.NArg() == 0 && (pageOpts || *recursive || *dups || *missing)) ||
+		(*recursive && pageOpts) || (set["algo"] && !*dups && !*missing) || (set["enforce-name-matching"] && !*dups) ||
+		(*missing && (*dups || *recursive || pageOpts)) || ((set["since"] || set["all"]) && !*missing) || *since < 0 ||
+		!slices.Contains(digest.Algorithms(), *algo) ||
 		*maxDups < -1 || *maxExternal < -1 {
 		fs.Usage()
 		return errUsage
@@ -82,6 +88,27 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 		return err
 	}
 	spec := catalog.DuplicateSpec{Algo: *algo, SameName: *sameName}
+	if *missing {
+		// Paths are relative to dir, as -R prints them.
+		for m, err := range browse.MissingBelow(ctx, cat, dir, *since, spec, *page) {
+			if err != nil {
+				return err
+			}
+			if !*all && (m.Status == catalog.Moved || m.Status == catalog.Copied) {
+				continue // the content is safe
+			}
+			rel := filepath.Base(m.Path)
+			if m.Path != dir {
+				if rel, err = filepath.Rel(dir, m.Path); err != nil {
+					return err
+				}
+			}
+			level, where := missingColumns(m)
+			printEntry(stdout, uvsh.Entry{Path: filepath.ToSlash(rel), Kind: uvsh.File, Size: m.Size, ModTime: m.ModTime},
+				fmt.Sprintf("%s\t%s\t%s\t%d", m.Status, level, where, m.Since))
+		}
+		return nil
+	}
 	// Without -dups, entries come without counts and print as before.
 	list, tree, stat := browse.ListDups, browse.TreeDups, cat.StatDups
 	if !*dups {

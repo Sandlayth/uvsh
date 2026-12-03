@@ -216,12 +216,21 @@ expect "missing: readme.txt moved" missing_line "$(printf 'moved\tsame\t%s\t%s' 
 expect "missing: copy_of_0001.jpg copied" missing_line "$(printf 'copied\tsame\t%s\t%s' "$victim" "$real/photos/2023/japan/img_0001.jpg")"
 expect "missing: leaf.txt gone" missing_line "$(printf 'gone\t-\t%s\t-' "$real/deep/a/b/c/d/e/f/g/h/leaf.txt")"
 expect "missing lists the 3 files, not the dirs" [ "$("$UVSH" missing -db "sqlite:$db" "$real" 2>/dev/null | wc -l | tr -d ' ')" = 3 ]
+
+# ls -missing keeps only what may be lost: leaf.txt; readme.txt moved and
+# copy_of_0001.jpg has a copy.
+lost() { "$UVSH" ls -db "sqlite:$db" -missing "$@" "$real" 2>/dev/null | wc -l | tr -d ' '; }
+expect "ls -missing lists only leaf.txt" [ "$(lost)" = 1 ]
+expect "ls -missing -all lists the 3 files" [ "$(lost -all)" = 3 ]
 expect "ls of a deleted dir exits 1" exits_1 "$UVSH" ls -db "sqlite:$db" "$DIR/tree/deep"
 "$UVSH" scan -dry-run "$DIR/tree" 2>/dev/null | grep -v '^other	' >"$DIR/walk.out" || true
 "$UVSH" ls -db "sqlite:$db" -R "$DIR/tree" 2>&1 | sed "s/$tab\[[a-z]*\]\$//" >"$DIR/tree.out" || true
 expect "ls -R matches scan -dry-run after deleting" same "$DIR/walk.out" "$DIR/tree.out"
 summary=$("$UVSH" scan -db "sqlite:$db" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 check "rescan of what's left" 0 "$summary" missing
+expect "ls -missing still lists leaf.txt after another scan" [ "$(lost)" = 1 ]
+newest=$("$UVSH" scans -db "sqlite:$db" "$real" 2>/dev/null | head -n 1 | cut -f1)
+expect "ls -missing -since the newest scan lists nothing" [ "$(lost -since "$newest")" = 0 ]
 
 # Every scan recorded above is kept, newest first, with what it found.
 scans=$("$UVSH" scans -db "sqlite:$db" "$DIR/tree" 2>/dev/null || true)

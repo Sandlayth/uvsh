@@ -1,5 +1,7 @@
 package catalog
 
+import "time"
+
 // MissingStatus says where a missing file's content is now.
 type MissingStatus int
 
@@ -24,11 +26,14 @@ func (s MissingStatus) String() string {
 	return "invalid"
 }
 
-// Missing is a file a scan found missing.
+// Missing is a file a scan found missing, as that scan last saw it.
 type Missing struct {
-	ID     int64
-	Path   string // absolute
-	Status MissingStatus
-	Same   bool   // Moved or Copied by full digest; otherwise by size and first bytes
-	Where  string // Moved or Copied: one present file with the content, absolute
+	ID      int64
+	Path    string // absolute
+	Size    int64
+	ModTime time.Time
+	Since   int64 // the scan that found it missing
+	Status  MissingStatus
+	Same    bool   // Moved or Copied by full digest; otherwise by size and first bytes
+	Where   string // Moved or Copied: one present file with the content, absolute
 }

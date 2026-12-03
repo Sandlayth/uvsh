@@ -72,13 +72,7 @@ func runMissing(ctx context.Context, args []string, stdout, stderr io.Writer, lo
 		if err != nil {
 			return err
 		}
-		level, where := "-", "-"
-		if m.Status == catalog.Moved || m.Status == catalog.Copied {
-			level, where = "maybe", quoteIfNeeded(m.Where)
-			if m.Same {
-				level = "same"
-			}
-		}
+		level, where := missingColumns(m)
 		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", m.Status, level, quoteIfNeeded(m.Path), where)
 		counts[m.Status]++
 	}
@@ -88,4 +82,16 @@ func runMissing(ctx context.Context, args []string, stdout, stderr io.Writer, lo
 		logger.WarnContext(ctx, "some files can't be told yet: hash, then look again", "unknown", counts[catalog.Unknown])
 	}
 	return nil
+}
+
+// missingColumns gives m's level (same, maybe or -) and where its content is
+// now (or -).
+func missingColumns(m catalog.Missing) (level, where string) {
+	if m.Status != catalog.Moved && m.Status != catalog.Copied {
+		return "-", "-"
+	}
+	if m.Same {
+		return "same", quoteIfNeeded(m.Where)
+	}
+	return "maybe", quoteIfNeeded(m.Where)
 }

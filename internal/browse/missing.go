@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"path/filepath"
+	"strings"
 
 	"github.com/sandlayth/uvsh/internal/catalog"
 )
@@ -44,4 +46,47 @@ func LastCompleteScan(ctx context.Context, cat catalog.Catalog, root string, pag
 		}
 	}
 	return 0, fmt.Errorf("%s: no complete scan: %w", root, catalog.ErrNotFound)
+}
+
+// MissingBelow yields the files still missing at or below p, an absolute
+// path that may be missing itself, that the complete scans with ids from
+// since on found missing: the newest scan's first. Each scan is one indexed
+// query, so the cost follows how much is missing, not the tree's size.
+func MissingBelow(ctx context.Context, cat catalog.Catalog, p string, since int64, spec catalog.DuplicateSpec, page int) iter.Seq2[catalog.Missing, error] {
+	return func(yield func(catalog.Missing, error) bool) {
+		var root string
+		if err := cat.Read(ctx, func(l catalog.Lookup) (err error) {
+			root, _, err = catalog.FindRoot(ctx, l, p)
+			return err
+		}); err != nil {
+			yield(catalog.Missing{}, err)
+			return
+		}
+		for s, err := range Scans(ctx, cat, root, page) {
+			if err != nil {
+				yield(catalog.Missing{}, err)
+				return
+			}
+			if s.ID < since {
+				return
+			}
+			if !s.Complete {
+				continue
+			}
+			for m, err := range Missing(ctx, cat, root, s.ID, spec, page) {
+				if err != nil {
+					yield(m, err)
+					return
+				}
+				if within(p, m.Path) && !yield(m, nil) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// within reports whether path is dir or below it.
+func within(dir, path string) bool {
+	return path == dir || strings.HasPrefix(path, strings.TrimSuffix(dir, string(filepath.Separator))+string(filepath.Separator))
 }

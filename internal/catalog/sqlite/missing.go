@@ -100,7 +100,7 @@ func (c *Catalog) ListMissing(ctx context.Context, root string, scan int64, spec
 
 // missingFile says where the content of the missing file id, counted as e, is now.
 func missingFile(ctx context.Context, tx *sql.Tx, id int64, e catalog.DupEntry, scan int64, spec catalog.DuplicateSpec) (catalog.Missing, error) {
-	m := catalog.Missing{ID: id, Status: catalog.Unknown}
+	m := catalog.Missing{ID: id, Size: e.Size, ModTime: e.ModTime, Since: scan, Status: catalog.Unknown}
 	var err error
 	if m.Path, err = pathOf(ctx, tx, id); err != nil {
 		return m, err

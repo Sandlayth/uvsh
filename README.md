@@ -116,7 +116,7 @@ duplicates: they hold no content.
 
 A file without a hash for the algorithm is an error: run `uvsh hash` first.
 
-### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [-R] [-dups [-algo name] [-enforce-name-matching]] [-max-dups n] [-max-external-dups n] [path]`
+### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [-R] [-dups [-algo name] [-enforce-name-matching]] [-max-dups n] [-max-external-dups n] [-missing [-since id] [-all]] [path]`
 
 Lists the directory at `path`, in byte order of names. Without a path, lists
 the registered roots. `-R` lists everything below `path`, depth first, in the
@@ -146,6 +146,17 @@ Dirs, links and empty files show `-`.
 - `-max-dups n`: only list files with at most `n` duplicates known for sure,
   counting both columns. `-max-dups 0` lists what has no known copy anywhere.
 - `-max-external-dups n`: the same, counting only other roots.
+
+`-missing` lists instead the files at or below `path` that went missing, in
+any scan, and whose content may be lost: `gone`, or `unknown` until hashing
+tells. Each line has the file's last known size and time, then status, level
+and where its content is now as `uvsh missing` prints them, then the scan
+that found it missing, newest scan first. It always looks below `path`, and
+`path` may itself be missing. `-algo` and `-page` apply.
+
+- `-all`: also list the files whose content was moved or copied.
+- `-since id`: only what the scans from that one on found missing, as
+  `uvsh scans` lists them.
 
 ### `uvsh scans -db dsn [-page n] [path]`
 
