@@ -16,13 +16,13 @@ import (
 	"github.com/sandlayth/uvsh/internal/catalog/backend"
 )
 
-func runScans(ctx context.Context, args []string, stdout, stderr io.Writer) (err error) {
-	fs := flag.NewFlagSet("scans", flag.ContinueOnError)
+func runListScanRuns(ctx context.Context, args []string, stdout, stderr io.Writer) (err error) {
+	fs := flag.NewFlagSet("list-scan-runs", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dsn := fs.String("db", "", "catalog `dsn`, as <backend>:<location> (required; backends: "+strings.Join(backend.Supported(), ", ")+")")
 	page := fs.Int("page", 1000, "scans fetched per catalog query")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: uvsh scans -db dsn [-page n] [path]")
+		fmt.Fprintln(stderr, "usage: uvsh list-scan-runs -db dsn [-page n] [path]")
 		fmt.Fprintln(stderr, "\nList the scans of the root holding path, or of every root, newest first.")
 		fmt.Fprintln(stderr, "\nflags:")
 		fs.PrintDefaults()

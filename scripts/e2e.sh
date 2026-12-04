@@ -229,11 +229,11 @@ expect "ls -R matches scan -dry-run after deleting" same "$DIR/walk.out" "$DIR/t
 summary=$("$UVSH" scan -db "sqlite:$db" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 check "rescan of what's left" 0 "$summary" missing
 expect "ls -missing still lists leaf.txt after another scan" [ "$(lost)" = 1 ]
-newest=$("$UVSH" scans -db "sqlite:$db" "$real" 2>/dev/null | head -n 1 | cut -f1)
+newest=$("$UVSH" list-scan-runs -db "sqlite:$db" "$real" 2>/dev/null | head -n 1 | cut -f1)
 expect "ls -missing -since the newest scan lists nothing" [ "$(lost -since "$newest")" = 0 ]
 
 # Every scan recorded above is kept, newest first, with what it found.
-scans=$("$UVSH" scans -db "sqlite:$db" "$DIR/tree" 2>/dev/null || true)
+scans=$("$UVSH" list-scan-runs -db "sqlite:$db" "$DIR/tree" 2>/dev/null || true)
 expect "scans lists the 5 scans of the tree" [ "$(printf '%s\n' "$scans" | wc -l | tr -d ' ')" = 5 ]
 expect "scans are all complete" [ "$(printf '%s\n' "$scans" | cut -f4 | sort -u)" = complete ]
 check "scans: the one after deleting" $((gone + 2)) " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" missing

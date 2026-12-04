@@ -21,7 +21,7 @@ func runMissing(ctx context.Context, args []string, stdout, stderr io.Writer, lo
 	fs := flag.NewFlagSet("missing", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dsn := fs.String("db", "", "catalog `dsn`, as <backend>:<location> (required; backends: "+strings.Join(backend.Supported(), ", ")+")")
-	scan := fs.Int64("scan", 0, "the scan `id`, as uvsh scans lists it (0: the root's last complete scan)")
+	scan := fs.Int64("scan", 0, "the scan `id`, as uvsh list-scan-runs lists it (0: the root's last complete scan)")
 	algo := fs.String("algo", digest.Default, "hash `algorithm`: "+strings.Join(digest.Algorithms(), ", "))
 	page := fs.Int("page", 1000, "files fetched per catalog query")
 	fs.Usage = func() {

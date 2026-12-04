@@ -30,7 +30,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh find-duplicates` | The other files with the same content as a file, in its root or in others. |
 | `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to; `-dups` shows how many copies each file has, and can keep only the files without one. |
 | `uvsh missing` | What a scan found missing, and whether its content was moved, still has a copy, or is gone. |
-| `uvsh scans` | The history of scans: when each ran, how it ended, what it wrote and found missing. |
+| `uvsh list-scan-runs` | The history of scans: when each ran, how it ended, what it wrote and found missing. |
 | `uvsh version` | Build information. |
 
 ## Quick start
@@ -156,9 +156,9 @@ that found it missing, newest scan first. It always looks below `path`, and
 
 - `-all`: also list the files whose content was moved or copied.
 - `-since id`: only what the scans from that one on found missing, as
-  `uvsh scans` lists them.
+  `uvsh list-scan-runs` lists them.
 
-### `uvsh scans -db dsn [-page n] [path]`
+### `uvsh list-scan-runs -db dsn [-page n] [path]`
 
 Lists the scans of the root holding `path`, or of every root, newest first,
 one per line: id, start time, duration, status, counts, root. The status is
@@ -184,7 +184,7 @@ catalog: status, level, path, where.
 The level is `same` when full digests match, or `maybe` when only the size
 and first bytes do. Empty files and dirs aren't listed.
 
-- `-scan id`: the scan to look at, as `uvsh scans` lists it.
+- `-scan id`: the scan to look at, as `uvsh list-scan-runs` lists it.
 - `-algo name`: whose hashes to compare (default `sha1`).
 - `-page n`: files fetched per catalog query (default 1000).
 
