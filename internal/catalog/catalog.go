@@ -61,6 +61,16 @@ type Catalog interface {
 	// HashOf returns the valid hash for algo of the file at path, or
 	// ErrNotHashed if it has none.
 	HashOf(ctx context.Context, path, algo string) (Hash, error)
+	// FindDigest returns up to limit present files, with ids above after, in
+	// id order, whose valid full digest for algo is digest.
+	FindDigest(ctx context.Context, algo string, digest []byte, after int64, limit int) ([]Found, error)
+	// FindName returns up to limit present entries of any kind, with ids
+	// above after, in id order, whose name matches pattern, in path.Match
+	// syntax like scan excludes.
+	FindName(ctx context.Context, pattern string, after int64, limit int) ([]Found, error)
+	// CountUnconfirmed returns how many present non-empty files have no valid
+	// full digest for algo: FindDigest can't tell whether they match.
+	CountUnconfirmed(ctx context.Context, algo string) (int, error)
 	// ListDups is List with, for each non-empty file, how many duplicates
 	// under spec it has in its own root and in the others.
 	ListDups(ctx context.Context, path string, spec DuplicateSpec, after string, limit int) ([]DupEntry, error)

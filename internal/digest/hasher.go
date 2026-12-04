@@ -26,6 +26,14 @@ var algorithms = map[string]func() hash.Hash{
 // Algorithms lists the supported algorithm names.
 func Algorithms() []string { return slices.Sorted(maps.Keys(algorithms)) }
 
+// Size returns the length in bytes of algo's digests, or 0 for an unknown one.
+func Size(algo string) int {
+	if newHash, ok := algorithms[algo]; ok {
+		return newHash().Size()
+	}
+	return 0
+}
+
 var ErrChanged = errors.New("changed since scan")
 
 // Hasher hashes one file at a time, reusing its hash state and buffer, so

@@ -30,3 +30,10 @@ type DupEntry struct {
 // duplicates: files with the same full digest. Max leaves out the files a
 // digest rules out; an empty range proves the file has none.
 type Range struct{ Min, Max int }
+
+// Found is an entry a find matched.
+type Found struct {
+	ID   int64
+	Path string // absolute
+	Kind uvsh.Kind
+}

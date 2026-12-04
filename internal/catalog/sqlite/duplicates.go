@@ -78,16 +78,52 @@ func (c *Catalog) FindDuplicates(ctx context.Context, path string, spec catalog.
 	if spec.SameName {
 		name = n.Path
 	}
-	rows, err := tx.QueryContext(ctx, query, sql.Named("algo", spec.Algo), sql.Named("digest", digest),
+	return queryDuplicates(ctx, tx, query, full != nil, sql.Named("algo", spec.Algo), sql.Named("digest", digest),
 		sql.Named("size", n.Size), sql.Named("after", after), sql.Named("self", n.ID),
 		sql.Named("name", name), sql.Named("root", rootID), sql.Named("n", limit))
+}
+
+func (c *Catalog) FindDigest(ctx context.Context, algo string, digest []byte, after int64, limit int) ([]catalog.Found, error) {
+	if limit < 1 {
+		return nil, fmt.Errorf("limit %d: must be at least 1", limit)
+	}
+	if algo == "" || len(digest) == 0 {
+		return nil, errors.New("no hash algorithm or digest")
+	}
+	tx, err := c.reader.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	// No file to leave out (ids start at 1) or to share a root with.
+	dups, err := queryDuplicates(ctx, tx, sqlDuplicatesFull, true, sql.Named("algo", algo), sql.Named("digest", digest),
+		sql.Named("after", after), sql.Named("self", 0), sql.Named("name", nil), sql.Named("root", 0), sql.Named("n", limit))
+	found := make([]catalog.Found, len(dups))
+	for i, d := range dups {
+		found[i] = catalog.Found{ID: d.ID, Path: d.Path, Kind: uvsh.File}
+	}
+	return found, err
+}
+
+func (c *Catalog) CountUnconfirmed(ctx context.Context, algo string) (int, error) {
+	var n int
+	err := c.reader.QueryRowContext(ctx, `SELECT count(*) FROM entries e
+		WHERE e.kind = 'file' AND e.missing_since IS NULL AND e.size > 0
+			AND NOT EXISTS (SELECT 1 FROM hashes h WHERE h.entry_id = e.id AND h.algo = ?
+				AND h.full_digest IS NOT NULL AND h.size = e.size AND h.mtime_ns = e.mtime_ns)`, algo).Scan(&n)
+	return n, err
+}
+
+// queryDuplicates runs a page of sqlDuplicates.
+func queryDuplicates(ctx context.Context, tx *sql.Tx, query string, same bool, args ...any) ([]catalog.Duplicate, error) {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var dups []catalog.Duplicate
 	for rows.Next() {
-		d := catalog.Duplicate{Same: full != nil}
+		d := catalog.Duplicate{Same: same}
 		var root, rel string
 		if err := rows.Scan(&d.ID, &root, &rel, &d.Internal); err != nil {
 			return nil, err

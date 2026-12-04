@@ -27,6 +27,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh scan` | Walk a directory and record every dir, file and symlink in the catalog. Rescans only write what changed; entries that disappeared are marked missing, never deleted. |
 | `uvsh scan -dry-run` | Walk and print, without a catalog. |
 | `uvsh hash` | Hash the content of scanned files: their first 64 KiB by default, or whole files. Later runs only hash what is new or changed. |
+| `uvsh find` | The entries of the catalog with a given content (by its digest), or name. |
 | `uvsh find-duplicates` | The other files with the same content as a file, in its root or in others. |
 | `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to; `-dups` shows how many copies each file has, and can keep only the files without one. |
 | `uvsh missing` | What a scan found missing, and whether its content was moved, still has a copy, or is gone. |
@@ -100,6 +101,24 @@ access time is left as it was when the system allows it.
 `hash` trusts the catalog: a file changed on disk since the last scan is
 skipped with a warning when read, and hashed after the next scan. Ctrl-C keeps
 what was hashed; the next run carries on.
+
+### `uvsh find -db dsn [-hash digest [-algo name]] [-name pattern] [-page n]`
+
+Lists the entries that match every criterion given, at least one, one
+absolute path per line.
+
+- `-hash digest`: files whose whole content has `digest`, in hex as `sha1sum`
+  or `sha256sum` print it:
+
+      uvsh find -db sqlite:uvsh.db -hash "$(sha1sum photo.jpg | cut -c1-40)"
+
+  Only full hashes are compared, so a file that only has a partial hash can't
+  be found; a warning says how many there are, and `hash -full` brings them
+  in. The empty files are found with the digest of nothing.
+- `-algo name`: the algorithm of `digest` (default `sha1`).
+- `-name pattern`: files, dirs and links whose name matches `pattern`, in the
+  syntax of scan excludes (`*`, `?`, `[...]`, `\` to escape).
+- `-page n`: entries fetched per catalog query (default 1000).
 
 ### `uvsh find-duplicates -db dsn [-algo name] [-enforce-name-matching] [-page n] path`
 

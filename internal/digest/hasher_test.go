@@ -176,3 +176,11 @@ func TestFileCancelled(t *testing.T) {
 		t.Errorf("error = %v, want context.Canceled", err)
 	}
 }
+
+func TestSize(t *testing.T) {
+	for algo, want := range map[string]int{"sha1": sha1.Size, "sha256": sha256.Size, "md5": 0} {
+		if got := Size(algo); got != want {
+			t.Errorf("Size(%s) = %d, want %d", algo, got, want)
+		}
+	}
+}

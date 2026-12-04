@@ -57,6 +57,9 @@ func Run(t *testing.T, open Opener) {
 		{"HashRunsRejects", testHashRunsRejects},
 		{"FindDuplicates", testFindDuplicates},
 		{"FindDuplicatesRejects", testFindDuplicatesRejects},
+		{"FindDigest", testFindDigest},
+		{"CountUnconfirmed", testCountUnconfirmed},
+		{"FindName", testFindName},
 		{"ListDups", testListDups},
 		{"StatDups", testStatDups},
 	} {

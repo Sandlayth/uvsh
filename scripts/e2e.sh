@@ -187,6 +187,26 @@ expect "find-duplicates -enforce-name-matching drops the copy" [ -z "$("$UVSH" f
 empty_warned() { "$UVSH" find-duplicates -db "sqlite:$db" "$real/docs/empty.txt" 2>&1 >/dev/null | grep -q 'empty file'; }
 expect "find-duplicates of an empty file warns" empty_warned
 
+# find -hash lists the files sha1sum gives that digest, empty ones included.
+find_hash_match() {
+	sum=$(sha1sum "$1" | cut -c1-40)
+	want=$(grep "^$sum " "$sums" | cut -c43- | sort)
+	got=$("$UVSH" find -db "sqlite:$db" -hash "$sum" 2>/dev/null | sort)
+	[ "$got" = "$want" ]
+}
+expect "find -hash of img_0001.jpg's digest" find_hash_match "$real/photos/2023/japan/img_0001.jpg"
+expect "find -hash of the empty digest" find_hash_match "$real/docs/empty.txt"
+no_warning() { [ -z "$("$UVSH" find -db "sqlite:$db" -hash "$(sha1sum "$real/docs/empty.txt" | cut -c1-40)" 2>&1 >/dev/null)" ]; }
+expect "find warns of nothing once every file is fully hashed" no_warning
+# find -name matches names as find(1) does, whatever the kind.
+find_name_match() {
+	want=$(find "$real" -name "$1" 2>/dev/null | sort)
+	got=$("$UVSH" find -db "sqlite:$db" -name "$1" 2>/dev/null | sort)
+	[ -n "$got" ] && [ "$got" = "$want" ]
+}
+expect "find -name 'img_*.jpg' matches find(1)" find_name_match 'img_*.jpg'
+expect "find -name '2*' matches find(1)" find_name_match '2*'
+
 # ls -R -max-dups 0 lists the non-empty files whose digest no other file has.
 find "$real" -type f ! -size 0 -exec sha1sum {} + 2>/dev/null | sort >"$sums.nonempty" || true
 want_unique=$(cut -c1-40 "$sums.nonempty" | uniq -u | wc -l | tr -d ' ')

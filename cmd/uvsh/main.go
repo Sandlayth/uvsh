@@ -26,6 +26,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "  init              create or upgrade the catalog")
 		fmt.Fprintln(stderr, "  scan              walk a directory and record it in the catalog")
 		fmt.Fprintln(stderr, "  hash              hash the content of scanned files")
+		fmt.Fprintln(stderr, "  find              list the files of the catalog with a given content")
 		fmt.Fprintln(stderr, "  find-duplicates   list the files with the same content as a file")
 		fmt.Fprintln(stderr, "  ls                list a directory from the catalog")
 		fmt.Fprintln(stderr, "  list-scan-runs    list the scans of a root")
@@ -58,6 +59,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runScan(ctx, cmdArgs, stdout, stderr, logger)
 	case "hash":
 		return runHash(ctx, cmdArgs, stderr, logger)
+	case "find":
+		return runFind(ctx, cmdArgs, stdout, stderr, logger)
 	case "find-duplicates":
 		return runFindDuplicates(ctx, cmdArgs, stdout, stderr, logger)
 	case "missing":
