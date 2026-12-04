@@ -29,6 +29,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stderr, "  find-duplicates   list the files with the same content as a file")
 		fmt.Fprintln(stderr, "  ls                list a directory from the catalog")
 		fmt.Fprintln(stderr, "  list-scan-runs    list the scans of a root")
+		fmt.Fprintln(stderr, "  list-hash-runs    list the hash runs of a root")
 		fmt.Fprintln(stderr, "  missing           list what a scan found missing, and where its content is now")
 		fmt.Fprintln(stderr, "  version           print build information")
 		fmt.Fprintln(stderr, "\nflags:")
@@ -63,6 +64,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runMissing(ctx, cmdArgs, stdout, stderr, logger)
 	case "ls":
 		return runLs(ctx, cmdArgs, stdout, stderr)
+	case "list-hash-runs":
+		return runListHashRuns(ctx, cmdArgs, stdout, stderr)
 	case "list-scan-runs":
 		return runListScanRuns(ctx, cmdArgs, stdout, stderr)
 	case "version":

@@ -70,13 +70,9 @@ func runListScanRuns(ctx context.Context, args []string, stdout, stderr io.Write
 // printScan writes one tab-separated line: id, start, duration, status,
 // counts summed over kinds, root.
 func printScan(w io.Writer, s catalog.Scan) {
-	elapsed, status, counts := "-", "unfinished", "-"
+	elapsed, status := runEnd(s.Started, s.Finished, s.Complete)
+	counts := "-"
 	if !s.Finished.IsZero() {
-		elapsed = s.Finished.Sub(s.Started).Round(time.Millisecond).String()
-		status = "incomplete"
-		if s.Complete {
-			status = "complete"
-		}
 		written, unchanged := 0, 0
 		for n := range maps.Values(s.Stats.Written) {
 			written += n

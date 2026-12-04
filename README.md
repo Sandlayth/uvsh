@@ -31,6 +31,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to; `-dups` shows how many copies each file has, and can keep only the files without one. |
 | `uvsh missing` | What a scan found missing, and whether its content was moved, still has a copy, or is gone. |
 | `uvsh list-scan-runs` | The history of scans: when each ran, how it ended, what it wrote and found missing. |
+| `uvsh list-hash-runs` | The history of hash runs: what each hashed, how, how long it took and how it ended. |
 | `uvsh version` | Build information. |
 
 ## Quick start
@@ -167,6 +168,18 @@ one per line: id, start time, duration, status, counts, root. The status is
 files and symlinks; `errors` are the paths that couldn't be read.
 
 - `-page n`: scans fetched per catalog query (default 1000).
+
+### `uvsh list-hash-runs -db dsn [-page n] [path]`
+
+Lists the hash runs of the root holding `path`, or of every root, newest
+first, one per line: id, start time, duration, status, options (algorithm,
+`partial` or `full`, workers), counts as `hash` reports them, the dir hashed
+relative to its root (`.` for all of it), root. A `hash` without a dir makes
+one run per root. The status is `complete` (every file it had to was read),
+`incomplete` (interrupted, or the catalog failed) or `unfinished` (still
+running, or the process died).
+
+- `-page n`: runs fetched per catalog query (default 1000).
 
 ### `uvsh missing -db dsn [-scan id] [-algo name] [-page n] path`
 

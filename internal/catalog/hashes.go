@@ -28,3 +28,30 @@ type Hash struct {
 	Size          int64
 	ModTime       time.Time
 }
+
+// HashRunOptions are what a hash run was asked to do.
+type HashRunOptions struct {
+	Dir     string // relative to the root: "." for all of it
+	Algo    string
+	Full    bool
+	Workers int
+}
+
+// HashStats count what a hash run did with the files it went through.
+type HashStats struct {
+	Hashed  int   // recorded in the catalog
+	Changed int   // changed since the last scan: rescan, then hash again
+	Failed  int   // couldn't be read
+	Bytes   int64 // read from disk
+}
+
+// HashRun is the record of one hash run of a root.
+type HashRun struct {
+	ID       int64
+	Root     string
+	Options  HashRunOptions
+	Started  time.Time
+	Finished time.Time // zero while running, or if the run never finished
+	Complete bool      // it went through every file it had to
+	Stats    HashStats // set once finished
+}

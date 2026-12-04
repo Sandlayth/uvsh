@@ -58,6 +58,19 @@ func checkHashes(t *testing.T, c catalog.Catalog, root, algo string, full bool, 
 	}
 }
 
+// checkRun compares the catalog's record of rep's run with what it was asked
+// and what it reported.
+func checkRun(t *testing.T, c catalog.Catalog, rep HashReport, dir string, opts HashOptions, complete bool) {
+	t.Helper()
+	runs, err := c.HashRuns(t.Context(), rep.Root, 0, 1)
+	must(t, err)
+	want := catalog.HashRunOptions{Dir: dir, Algo: opts.Algo, Full: opts.Full, Workers: opts.Workers}
+	if len(runs) != 1 || runs[0].ID != rep.Run || runs[0].Options != want || runs[0].Complete != complete ||
+		runs[0].Finished.IsZero() || runs[0].Stats != rep.HashStats {
+		t.Errorf("recorded runs = %+v; want run %d with %+v, complete %v and %+v", runs, rep.Run, want, complete, rep.HashStats)
+	}
+}
+
 func TestHash(t *testing.T) {
 	root, c := scanned(t)
 	const partialSize = 4 // shorter than every file
@@ -83,6 +96,7 @@ func TestHash(t *testing.T) {
 			t.Errorf("%+v: report = %+v, want %d files and %d bytes", tt, rep, len(diskFiles), bytes)
 		}
 		checkHashes(t, c, root, tt.algo, tt.full, diskFiles)
+		checkRun(t, c, rep, ".", opts, true)
 
 		rep, err = Hash(t.Context(), c, root, opts)
 		must(t, err)
@@ -118,6 +132,7 @@ func TestHashSubdir(t *testing.T) {
 	root, c := scanned(t)
 	rep, err := Hash(t.Context(), c, filepath.Join(root, "a/b"), hashOpts(false, 2))
 	must(t, err)
+	checkRun(t, c, rep, "a/b", hashOpts(false, 2), true)
 	if rep.Hashed != 2 || rep.Root != root {
 		t.Errorf("report = %+v, want a/b's 2 files hashed in root %s", rep, root)
 	}
@@ -148,6 +163,9 @@ func TestHashNotScanned(t *testing.T) {
 	_, c := scanned(t)
 	if _, err := Hash(t.Context(), c, t.TempDir(), hashOpts(false, 1)); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("error = %v, want ErrNotFound", err)
+	}
+	if runs, err := c.HashRuns(t.Context(), "", 0, 10); err != nil || len(runs) != 0 {
+		t.Errorf("runs = %+v, %v; want none recorded", runs, err)
 	}
 }
 
@@ -213,6 +231,7 @@ func TestHashInterrupted(t *testing.T) {
 	if rep.Hashed < 3 || rep.Hashed == len(diskFiles) || rep.Failed != 0 {
 		t.Fatalf("report = %+v, want the first batch of 3 hashed, not everything, and no file blamed", rep)
 	}
+	checkRun(t, c, rep, ".", hashOpts(false, 2), false)
 	// Whatever was reported hashed is in the catalog: the next run does the rest.
 	rest, err := Hash(t.Context(), c, root, hashOpts(false, 2))
 	must(t, err)
@@ -258,7 +277,24 @@ func TestHashWriteFails(t *testing.T) {
 	if !errors.Is(err, errWrite) || rep.Hashed != 0 {
 		t.Errorf("report = %+v, error = %v; want nothing hashed and %v", rep, err, errWrite)
 	}
+	checkRun(t, c, rep, ".", hashOpts(false, 2), false)
 	if !slices.Equal([]int{rep.Changed, rep.Failed}, []int{0, 0}) {
 		t.Errorf("report = %+v, want no file blamed", rep)
+	}
+}
+
+// A run whose end can't be recorded reports it.
+
+type failingFinish struct{ catalog.Catalog }
+
+func (failingFinish) FinishHashRun(context.Context, int64, bool, catalog.HashStats) error {
+	return errWrite
+}
+
+func TestHashFinishFails(t *testing.T) {
+	root, c := scanned(t)
+	rep, err := Hash(t.Context(), failingFinish{c}, root, hashOpts(false, 1))
+	if !errors.Is(err, errWrite) || rep.Hashed != len(diskFiles) {
+		t.Errorf("report = %+v, error = %v; want everything hashed and %v", rep, err, errWrite)
 	}
 }

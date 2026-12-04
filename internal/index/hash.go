@@ -24,11 +24,9 @@ type HashOptions struct {
 }
 
 type HashReport struct {
-	Root    string
-	Hashed  int   // recorded in the catalog
-	Changed int   // changed since the last scan: rescan, then hash again
-	Failed  int   // couldn't be read
-	Bytes   int64 // read from disk
+	Root string
+	Run  int64 // the run's id in the catalog's records
+	catalog.HashStats
 }
 
 type hashResult struct {
@@ -74,6 +72,10 @@ func Hash(ctx context.Context, cat catalog.Catalog, dir string, opts HashOptions
 		return HashReport{}, err
 	}
 	defer r.Close()
+	run, err := cat.BeginHashRun(ctx, root, catalog.HashRunOptions{Dir: prefix, Algo: opts.Algo, Full: opts.Full, Workers: opts.Workers})
+	if err != nil {
+		return HashReport{}, err
+	}
 
 	// A catalog error cancels everything with itself as the cause.
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -126,7 +128,7 @@ func Hash(ctx context.Context, cat catalog.Catalog, dir string, opts HashOptions
 		close(results)
 	}()
 
-	rep := HashReport{Root: root}
+	rep := HashReport{Root: root, Run: run}
 	batch := make([]catalog.Hash, 0, opts.BatchSize)
 	// Writes go on after Ctrl-C: what was hashed is true and worth keeping.
 	flush := func() error {
@@ -173,10 +175,15 @@ func Hash(ctx context.Context, cat catalog.Catalog, dir string, opts HashOptions
 	if werr == nil && len(batch) > 0 {
 		werr = flush()
 	}
-	if werr != nil {
-		return rep, werr
+	err = werr
+	if err == nil {
+		err = context.Cause(ctx)
 	}
-	return rep, context.Cause(ctx)
+	// Recorded even after Ctrl-C, like the hashes.
+	if ferr := cat.FinishHashRun(context.WithoutCancel(ctx), run, err == nil, rep.HashStats); ferr != nil {
+		err = errors.Join(err, ferr)
+	}
+	return rep, err
 }
 
 // below reports whether the slash-separated path p is dir or inside it,

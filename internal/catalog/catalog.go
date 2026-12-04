@@ -50,6 +50,14 @@ type Catalog interface {
 	// RecordHashes stores hs in one transaction, replacing each file's
 	// previous hash for the same algorithm.
 	RecordHashes(ctx context.Context, hs []Hash) error
+	// BeginHashRun records the start of a hash run of root and returns its id.
+	BeginHashRun(ctx context.Context, root string, opts HashRunOptions) (int64, error)
+	// FinishHashRun records the end of the hash run id. Like ScanWriter.Finish,
+	// it must still work after a Ctrl-C: callers pass a ctx that isn't cancelled.
+	FinishHashRun(ctx context.Context, id int64, complete bool, stats HashStats) error
+	// HashRuns returns up to limit hash runs of root, or of every root if it is
+	// "", with ids below before (0: no bound), newest first.
+	HashRuns(ctx context.Context, root string, before int64, limit int) ([]HashRun, error)
 	// HashOf returns the valid hash for algo of the file at path, or
 	// ErrNotHashed if it has none.
 	HashOf(ctx context.Context, path, algo string) (Hash, error)

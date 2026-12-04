@@ -239,5 +239,16 @@ expect "scans are all complete" [ "$(printf '%s\n' "$scans" | cut -f4 | sort -u)
 check "scans: the one after deleting" $((gone + 2)) " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" missing
 check "scans: the one after deleting" "$errors" " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" errors
 
+# Every hash run too, the one that couldn't start left out.
+runs=$("$UVSH" list-hash-runs -db "sqlite:$db" "$real" 2>/dev/null || true)
+run() { printf '%s\n' "$runs" | sed -n "$1p"; }
+expect "list-hash-runs lists the 5 runs" [ "$(printf '%s\n' "$runs" | wc -l | tr -d ' ')" = 5 ]
+expect "hash runs are all complete" [ "$(printf '%s\n' "$runs" | cut -f4 | sort -u)" = complete ]
+expect "first hash run: partial, every file" [ "$(run 5 | cut -f5,7)" = "$(printf 'sha1 partial workers=1\t.')" ]
+check "first hash run" "$files" " $(run 5 | cut -f6)" hashed
+check "hash -full -workers 4 run" 1 " $(run 3 | cut -f6)" changed
+expect "hash -full -workers 4 run: its options" [ "$(run 3 | cut -f5)" = "sha1 full workers=4" ]
+expect "hash -full big run: its dir" [ "$(run 2 | cut -f7)" = big ]
+
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed" >&2; exit 1; }
 echo "all checks passed"

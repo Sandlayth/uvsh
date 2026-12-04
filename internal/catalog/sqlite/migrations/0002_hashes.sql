@@ -26,3 +26,21 @@ CREATE TABLE hashes (
 -- entry_id, the primary key, so a page of matches needs no sort.
 CREATE INDEX hashes_full ON hashes (algo, full_digest) WHERE full_digest IS NOT NULL;
 CREATE INDEX hashes_partial ON hashes (algo, size, partial_digest) WHERE partial_digest IS NOT NULL;
+
+-- One row per hash run of a root. The counts are NULL until it finishes;
+-- complete is 1 only when it went through every file it had to.
+CREATE TABLE hash_runs (
+	id          INTEGER PRIMARY KEY,
+	root_id     INTEGER NOT NULL REFERENCES roots(id),
+	dir         TEXT    NOT NULL, -- what was hashed, relative to the root: '.' for all of it
+	algo        TEXT    NOT NULL,
+	full        INTEGER NOT NULL CHECK (full IN (0, 1)),
+	workers     INTEGER NOT NULL,
+	started_ns  INTEGER NOT NULL,
+	finished_ns INTEGER,          -- NULL while running, or if the process died
+	complete    INTEGER NOT NULL DEFAULT 0 CHECK (complete IN (0, 1)),
+	hashed      INTEGER,
+	changed     INTEGER,
+	failed      INTEGER,
+	bytes       INTEGER
+) STRICT;

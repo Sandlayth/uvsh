@@ -34,3 +34,15 @@ func quoteIfNeeded(s string) string {
 	}
 	return s
 }
+
+// runEnd gives how long a scan or hash run took and how it ended: complete,
+// incomplete (cut short), or unfinished (still running, or the process died).
+func runEnd(started, finished time.Time, complete bool) (elapsed, status string) {
+	switch {
+	case finished.IsZero():
+		return "-", "unfinished"
+	case complete:
+		return finished.Sub(started).Round(time.Millisecond).String(), "complete"
+	}
+	return finished.Sub(started).Round(time.Millisecond).String(), "incomplete"
+}
