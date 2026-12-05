@@ -15,13 +15,13 @@ import (
 	"github.com/sandlayth/uvsh/internal/catalog/backend"
 )
 
-func runListHashRuns(ctx context.Context, args []string, stdout, stderr io.Writer) (err error) {
-	fs := flag.NewFlagSet("list-hash-runs", flag.ContinueOnError)
+func runHashList(ctx context.Context, args []string, stdout, stderr io.Writer) (err error) {
+	fs := flag.NewFlagSet("hash list", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dsn := fs.String("db", "", "catalog `dsn`, as <backend>:<location> (required; backends: "+strings.Join(backend.Supported(), ", ")+")")
 	page := fs.Int("page", 1000, "runs fetched per catalog query")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: uvsh list-hash-runs -db dsn [-page n] [path]")
+		fmt.Fprintln(stderr, "usage: uvsh hash list -db dsn [-page n] [path]")
 		fmt.Fprintln(stderr, "\nList the hash runs of the root holding path, or of every root, newest first.")
 		fmt.Fprintln(stderr, "\nflags:")
 		fs.PrintDefaults()

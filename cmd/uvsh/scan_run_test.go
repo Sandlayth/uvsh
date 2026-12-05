@@ -14,11 +14,12 @@ import (
 
 func TestScanUsage(t *testing.T) {
 	runCLICases(t, []cliCase{
-		{name: "requires -db or -dry-run", args: []string{"uvsh", "scan", "."}, wantErr: errUsage, wantStderr: "usage: uvsh scan"},
-		{name: "rejects both -db and -dry-run", args: []string{"uvsh", "scan", "-dry-run", "-db", "sqlite:x.db", "."}, wantErr: errUsage, wantStderr: "usage: uvsh scan"},
-		{name: "rejects batch below 1", args: []string{"uvsh", "scan", "-db", "sqlite:x.db", "-batch", "0", "."}, wantErr: errUsage, wantStderr: "usage: uvsh scan"},
-		{name: "requires a dir", args: []string{"uvsh", "scan", "-dry-run"}, wantErr: errUsage, wantStderr: "usage: uvsh scan"},
-		{name: "help", args: []string{"uvsh", "scan", "-h"}, wantStderr: "usage: uvsh scan"},
+		{name: "run requires -db", args: []string{"uvsh", "scan", "run", "."}, wantErr: errUsage, wantStderr: "usage: uvsh scan run"},
+		{name: "walk has no catalog", args: []string{"uvsh", "scan", "walk", "-db", "sqlite:x.db", "."}, wantErr: errUsage, wantStderr: "usage: uvsh scan walk"},
+		{name: "rejects batch below 1", args: []string{"uvsh", "scan", "run", "-db", "sqlite:x.db", "-batch", "0", "."}, wantErr: errUsage, wantStderr: "usage: uvsh scan run"},
+		{name: "run requires a dir", args: []string{"uvsh", "scan", "run", "-db", "sqlite:x.db"}, wantErr: errUsage, wantStderr: "usage: uvsh scan run"},
+		{name: "walk requires a dir", args: []string{"uvsh", "scan", "walk"}, wantErr: errUsage, wantStderr: "usage: uvsh scan walk"},
+		{name: "help", args: []string{"uvsh", "scan", "run", "-h"}, wantStderr: "usage: uvsh scan run"},
 	})
 }
 
@@ -36,7 +37,7 @@ func TestScanDryRun(t *testing.T) {
 	must(t, os.WriteFile(excludes, []byte("*.tmp\n"), 0o644))
 
 	var stdout, stderr bytes.Buffer
-	if err := run(t.Context(), []string{"uvsh", "scan", "-dry-run", "-exclude-from", excludes, dir}, &stdout, &stderr); err != nil {
+	if err := run(t.Context(), []string{"uvsh", "scan", "walk", "-exclude-from", excludes, dir}, &stdout, &stderr); err != nil {
 		t.Fatalf("run() error = %v, stderr = %q", err, stderr.String())
 	}
 
@@ -57,7 +58,7 @@ func TestScanDryRun(t *testing.T) {
 
 func TestScanMissingDir(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	err := run(t.Context(), []string{"uvsh", "scan", "-dry-run", filepath.Join(t.TempDir(), "nope")}, &stdout, &stderr)
+	err := run(t.Context(), []string{"uvsh", "scan", "walk", filepath.Join(t.TempDir(), "nope")}, &stdout, &stderr)
 	if err == nil {
 		t.Fatal("run() succeeded on a missing dir")
 	}
@@ -80,7 +81,7 @@ func TestScanRecord(t *testing.T) {
 	scanOnce := func() string {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
-		if err := run(t.Context(), []string{"uvsh", "scan", "-db", dsn, "-batch", "2", dir}, &stdout, &stderr); err != nil {
+		if err := run(t.Context(), []string{"uvsh", "scan", "run", "-db", dsn, "-batch", "2", dir}, &stdout, &stderr); err != nil {
 			t.Fatalf("run() error = %v, stderr = %q", err, stderr.String())
 		}
 		if stdout.Len() > 0 {
@@ -107,7 +108,7 @@ func TestScanRootRealPath(t *testing.T) {
 
 	scan := func(dir string) error {
 		var stdout, stderr bytes.Buffer
-		return run(t.Context(), []string{"uvsh", "scan", "-db", dsn, dir}, &stdout, &stderr)
+		return run(t.Context(), []string{"uvsh", "scan", "run", "-db", dsn, dir}, &stdout, &stderr)
 	}
 	must(t, scan(filepath.Join(tmp, "alias")))
 	// Only overlaps if the alias was registered as its real path.

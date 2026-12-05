@@ -62,7 +62,7 @@ expect "6 concurrent inits on a fresh catalog ($ok_inits ok)" [ "$ok_inits" = 6 
 expect "unsupported backend rejected" fails "$UVSH" init -db nosuch:x
 expect "dsn without backend rejected" fails "$UVSH" init -db "$db"
 
-summary=$("$UVSH" scan -dry-run "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
+summary=$("$UVSH" scan walk "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 echo "$summary"
 check "full scan" "$dirs" "$summary" dirs
 check "full scan" "$files" "$summary" files
@@ -70,21 +70,21 @@ check "full scan" "$links" "$summary" links
 check "full scan" "$other" "$summary" other
 check "full scan" "$errors" "$summary" errors
 
-summary=$("$UVSH" scan -dry-run -exclude-from "$DIR/excludes" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
+summary=$("$UVSH" scan walk -exclude-from "$DIR/excludes" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 echo "$summary"
 check "with excludes" "$dirs_excluded" "$summary" dirs
 check "with excludes" "$files_excluded" "$summary" files
 
 # Recording into the catalog: the first scan writes every dir and file, an
 # unchanged rescan writes nothing.
-summary=$("$UVSH" scan -db "sqlite:$db" -batch 5 "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
+summary=$("$UVSH" scan run -db "sqlite:$db" -batch 5 "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 echo "$summary"
 check "record" "$dirs" "$summary" dirs_written
 check "record" "$files" "$summary" files_written
 check "record" "$links" "$summary" links_written
 check "record" "$errors" "$summary" errors
 
-summary=$("$UVSH" scan -db "sqlite:$db" -batch 5 "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
+summary=$("$UVSH" scan run -db "sqlite:$db" -batch 5 "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 echo "$summary"
 check "rescan" 0 "$summary" dirs_written
 check "rescan" 0 "$summary" files_written
@@ -93,7 +93,7 @@ check "rescan" 0 "$summary" links_written
 check "rescan" "$links" "$summary" links_unchanged
 
 # The tree is now a registered root: nothing inside or around it may be one.
-overlap_refused() { "$UVSH" scan -db "sqlite:$db" "$1" 2>&1 >/dev/null | grep -q 'overlaps the registered root'; }
+overlap_refused() { "$UVSH" scan run -db "sqlite:$db" "$1" 2>&1 >/dev/null | grep -q 'overlaps the registered root'; }
 expect "root inside a root refused" overlap_refused "$DIR/tree/photos"
 expect "root containing a root refused" overlap_refused "$DIR"
 
@@ -116,12 +116,12 @@ expect "ls lists the one root" [ "$(printf '%s\n' "$roots" | cut -f4)" = "$real"
 # Round trip: the catalog must hold exactly what the walker saw, entry for
 # entry and in the same order (minus what isn't recorded yet).
 same() { cmp -s "$1" "$2" || { diff "$1" "$2" | head -20; return 1; }; }
-"$UVSH" scan -dry-run "$DIR/tree" 2>/dev/null | grep -v '^other	' >"$DIR/walk.out" || true
+"$UVSH" scan walk "$DIR/tree" 2>/dev/null | grep -v '^other	' >"$DIR/walk.out" || true
 # ls adds a [status] column to links, which the walker can't know.
 tab=$(printf '\t')
 "$UVSH" ls -db "sqlite:$db" -R "$DIR/tree" 2>&1 | sed "s/$tab\[[a-z]*\]\$//" >"$DIR/tree.out" || true
 "$UVSH" ls -db "sqlite:$db" -R -page 1 "$DIR/tree" 2>&1 | sed "s/$tab\[[a-z]*\]\$//" >"$DIR/tree.page1.out" || true
-expect "ls -R matches scan -dry-run ($(wc -l <"$DIR/walk.out" | tr -d ' ') lines)" same "$DIR/walk.out" "$DIR/tree.out"
+expect "ls -R matches scan walk ($(wc -l <"$DIR/walk.out" | tr -d ' ') lines)" same "$DIR/walk.out" "$DIR/tree.out"
 expect "ls -R -page 1 matches one page" same "$DIR/tree.out" "$DIR/tree.page1.out"
 
 # What each fixture link resolves to, judged from its own root.
@@ -143,12 +143,12 @@ expect "ls of a path not in the catalog exits 1" exits_1 "$UVSH" ls -db "sqlite:
 # Hashing: every recorded file once, then nothing until one changes. Bytes
 # read are the first 64 KiB of each file, or all of them with -full.
 recorded_bytes() { find "$DIR/tree" -type f -exec sh -c 'for f; do head -c "$0" "$f"; done' "$1" {} + 2>/dev/null | wc -c | tr -d ' '; }
-summary=$("$UVSH" hash -db "sqlite:$db" 2>&1 | grep 'hash complete' || true)
+summary=$("$UVSH" hash run -db "sqlite:$db" 2>&1 | grep 'hash complete' || true)
 echo "$summary"
 check "hash" "$files" "$summary" hashed
 check "hash" 0 "$summary" errors
 check "hash" "$(recorded_bytes 65536)" "$summary" bytes
-summary=$("$UVSH" hash -db "sqlite:$db" 2>&1 | grep 'hash complete' || true)
+summary=$("$UVSH" hash run -db "sqlite:$db" 2>&1 | grep 'hash complete' || true)
 check "rehash" 0 "$summary" hashed
 # Only blob.bin's first bytes are hashed, but no other file has its size.
 blob_dups=$("$UVSH" ls -db "sqlite:$db" -dups "$real/big/blob.bin" 2>/dev/null | cut -f5,6)
@@ -158,34 +158,34 @@ expect "ls -dups: blob.bin has no copy, by its size" [ "$blob_dups" = "$(printf 
 # left. hash trusts the catalog: a file changed since the scan is only noticed
 # when read, and waits for the next scan.
 printf x >>"$DIR/tree/big/blob.bin"
-summary=$("$UVSH" hash -db "sqlite:$db" -full -workers 4 2>&1 | grep 'hash complete' || true)
+summary=$("$UVSH" hash run -db "sqlite:$db" -full -workers 4 2>&1 | grep 'hash complete' || true)
 echo "$summary"
 check "hash -full" 0 "$summary" hashed
 check "hash -full" 1 "$summary" changed
-"$UVSH" scan -db "sqlite:$db" "$DIR/tree" >/dev/null 2>&1 || true
-summary=$("$UVSH" hash -db "sqlite:$db" -full "$DIR/tree/big" 2>&1 | grep 'hash complete' || true)
+"$UVSH" scan run -db "sqlite:$db" "$DIR/tree" >/dev/null 2>&1 || true
+summary=$("$UVSH" hash run -db "sqlite:$db" -full "$DIR/tree/big" 2>&1 | grep 'hash complete' || true)
 echo "$summary"
 check "hash -full after rescanning" 1 "$summary" hashed
 check "hash -full after rescanning" "$(wc -c <"$DIR/tree/big/blob.bin" | tr -d ' ')" "$summary" bytes
-expect "hash of a dir not in the catalog exits 1" exits_1 "$UVSH" hash -db "sqlite:$db" "$DIR"
+expect "hash of a dir not in the catalog exits 1" exits_1 "$UVSH" hash run -db "sqlite:$db" "$DIR"
 
-# find-duplicates lists the other files sha1sum gives the same digest. Every
+# find -duplicates lists the other files sha1sum gives the same digest. Every
 # file is fully hashed by now, so all of them are "same".
 sums=$DIR/sums
 find "$real" -type f -exec sha1sum {} + 2>/dev/null | sort >"$sums" || true
 dups_match() {
 	want=$(grep "^$(sha1sum "$1" | cut -c1-40) " "$sums" | cut -c43- | grep -vxF "$1" | sed 's/^/same	internal	/' | sort)
-	got=$("$UVSH" find-duplicates -db "sqlite:$db" "$1" 2>/dev/null | sort)
+	got=$("$UVSH" find -db "sqlite:$db" -duplicates "$1" 2>/dev/null | sort)
 	[ "$got" = "$want" ]
 }
 for f in $(find "$real/photos" "$real/docs" "$real/big" "$real/.thumbnails" -type f ! -size 0); do
-	expect "find-duplicates ${f#"$real"/}" dups_match "$f"
+	expect "find -duplicates ${f#"$real"/}" dups_match "$f"
 done
 img=$real/photos/2023/japan/img_0001.jpg
-expect "find-duplicates of img_0001.jpg finds its copy" [ "$("$UVSH" find-duplicates -db "sqlite:$db" "$img" 2>/dev/null | cut -f3)" = "$real/photos/2023/copy_of_0001.jpg" ]
-expect "find-duplicates -enforce-name-matching drops the copy" [ -z "$("$UVSH" find-duplicates -db "sqlite:$db" -enforce-name-matching "$img" 2>/dev/null)" ]
-empty_warned() { "$UVSH" find-duplicates -db "sqlite:$db" "$real/docs/empty.txt" 2>&1 >/dev/null | grep -q 'empty file'; }
-expect "find-duplicates of an empty file warns" empty_warned
+expect "find -duplicates of img_0001.jpg finds its copy" [ "$("$UVSH" find -db "sqlite:$db" -duplicates "$img" 2>/dev/null | cut -f3)" = "$real/photos/2023/copy_of_0001.jpg" ]
+expect "find -duplicates -name drops the copy" [ -z "$("$UVSH" find -db "sqlite:$db" -duplicates "$img" -name img_0001.jpg 2>/dev/null)" ]
+empty_warned() { "$UVSH" find -db "sqlite:$db" -duplicates "$real/docs/empty.txt" 2>&1 >/dev/null | grep -q 'empty file'; }
+expect "find -duplicates of an empty file warns" empty_warned
 
 # find -hash lists the files sha1sum gives that digest, empty ones included.
 find_hash_match() {
@@ -222,20 +222,20 @@ gone=$(find "$DIR/tree/deep" | wc -l | tr -d ' ')
 victim=$real/photos/2023/copy_of_0001.jpg # japan/img_0001.jpg has the same bytes
 rm -rf "$DIR/tree/deep" && rm -f "$victim"
 mv "$real/docs/readme.txt" "$real/docs/readme-renamed.txt"
-summary=$("$UVSH" scan -db "sqlite:$db" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
+summary=$("$UVSH" scan run -db "sqlite:$db" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 echo "$summary"
 check "rescan after deleting" $((gone + 2)) "$summary" missing
 check "rescan after deleting" 1 "$summary" files_written
 
 # missing says where each missing file's content is now; the renamed file
 # only counts as moved once its new path is hashed.
-missing_line() { "$UVSH" missing -db "sqlite:$db" "$real" 2>/dev/null | grep -qxF "$1"; }
+missing_line() { "$UVSH" scan missing -db "sqlite:$db" "$real" 2>/dev/null | grep -qxF "$1"; }
 expect "missing: readme.txt unknown before hashing" missing_line "$(printf 'unknown\t-\t%s\t-' "$real/docs/readme.txt")"
-"$UVSH" hash -db "sqlite:$db" >/dev/null 2>&1 || true
+"$UVSH" hash run -db "sqlite:$db" >/dev/null 2>&1 || true
 expect "missing: readme.txt moved" missing_line "$(printf 'moved\tsame\t%s\t%s' "$real/docs/readme.txt" "$real/docs/readme-renamed.txt")"
 expect "missing: copy_of_0001.jpg copied" missing_line "$(printf 'copied\tsame\t%s\t%s' "$victim" "$real/photos/2023/japan/img_0001.jpg")"
 expect "missing: leaf.txt gone" missing_line "$(printf 'gone\t-\t%s\t-' "$real/deep/a/b/c/d/e/f/g/h/leaf.txt")"
-expect "missing lists the 3 files, not the dirs" [ "$("$UVSH" missing -db "sqlite:$db" "$real" 2>/dev/null | wc -l | tr -d ' ')" = 3 ]
+expect "missing lists the 3 files, not the dirs" [ "$("$UVSH" scan missing -db "sqlite:$db" "$real" 2>/dev/null | wc -l | tr -d ' ')" = 3 ]
 
 # ls -missing keeps only what may be lost: leaf.txt; readme.txt moved and
 # copy_of_0001.jpg has a copy.
@@ -243,26 +243,26 @@ lost() { "$UVSH" ls -db "sqlite:$db" -missing "$@" "$real" 2>/dev/null | wc -l |
 expect "ls -missing lists only leaf.txt" [ "$(lost)" = 1 ]
 expect "ls -missing -all lists the 3 files" [ "$(lost -all)" = 3 ]
 expect "ls of a deleted dir exits 1" exits_1 "$UVSH" ls -db "sqlite:$db" "$DIR/tree/deep"
-"$UVSH" scan -dry-run "$DIR/tree" 2>/dev/null | grep -v '^other	' >"$DIR/walk.out" || true
+"$UVSH" scan walk "$DIR/tree" 2>/dev/null | grep -v '^other	' >"$DIR/walk.out" || true
 "$UVSH" ls -db "sqlite:$db" -R "$DIR/tree" 2>&1 | sed "s/$tab\[[a-z]*\]\$//" >"$DIR/tree.out" || true
-expect "ls -R matches scan -dry-run after deleting" same "$DIR/walk.out" "$DIR/tree.out"
-summary=$("$UVSH" scan -db "sqlite:$db" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
+expect "ls -R matches scan walk after deleting" same "$DIR/walk.out" "$DIR/tree.out"
+summary=$("$UVSH" scan run -db "sqlite:$db" "$DIR/tree" 2>&1 >/dev/null | grep 'scan complete' || true)
 check "rescan of what's left" 0 "$summary" missing
 expect "ls -missing still lists leaf.txt after another scan" [ "$(lost)" = 1 ]
-newest=$("$UVSH" list-scan-runs -db "sqlite:$db" "$real" 2>/dev/null | head -n 1 | cut -f1)
+newest=$("$UVSH" scan list -db "sqlite:$db" "$real" 2>/dev/null | head -n 1 | cut -f1)
 expect "ls -missing -since the newest scan lists nothing" [ "$(lost -since "$newest")" = 0 ]
 
 # Every scan recorded above is kept, newest first, with what it found.
-scans=$("$UVSH" list-scan-runs -db "sqlite:$db" "$DIR/tree" 2>/dev/null || true)
+scans=$("$UVSH" scan list -db "sqlite:$db" "$DIR/tree" 2>/dev/null || true)
 expect "scans lists the 5 scans of the tree" [ "$(printf '%s\n' "$scans" | wc -l | tr -d ' ')" = 5 ]
 expect "scans are all complete" [ "$(printf '%s\n' "$scans" | cut -f4 | sort -u)" = complete ]
 check "scans: the one after deleting" $((gone + 2)) " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" missing
 check "scans: the one after deleting" "$errors" " $(printf '%s\n' "$scans" | sed -n 2p | cut -f5)" errors
 
 # Every hash run too, the one that couldn't start left out.
-runs=$("$UVSH" list-hash-runs -db "sqlite:$db" "$real" 2>/dev/null || true)
+runs=$("$UVSH" hash list -db "sqlite:$db" "$real" 2>/dev/null || true)
 run() { printf '%s\n' "$runs" | sed -n "$1p"; }
-expect "list-hash-runs lists the 5 runs" [ "$(printf '%s\n' "$runs" | wc -l | tr -d ' ')" = 5 ]
+expect "hash list lists the 5 runs" [ "$(printf '%s\n' "$runs" | wc -l | tr -d ' ')" = 5 ]
 expect "hash runs are all complete" [ "$(printf '%s\n' "$runs" | cut -f4 | sort -u)" = complete ]
 expect "first hash run: partial, every file" [ "$(run 5 | cut -f5,7)" = "$(printf 'sha1 partial workers=1\t.')" ]
 check "first hash run" "$files" " $(run 5 | cut -f6)" hashed

@@ -13,10 +13,10 @@ import (
 
 func TestListHashRunsUsage(t *testing.T) {
 	runCLICases(t, []cliCase{
-		{name: "requires -db", args: []string{"uvsh", "list-hash-runs"}, wantErr: errUsage, wantStderr: "usage: uvsh list-hash-runs"},
-		{name: "rejects page below 1", args: []string{"uvsh", "list-hash-runs", "-db", "sqlite:x.db", "-page", "0"}, wantErr: errUsage, wantStderr: "usage: uvsh list-hash-runs"},
-		{name: "rejects two paths", args: []string{"uvsh", "list-hash-runs", "-db", "sqlite:x.db", "/a", "/b"}, wantErr: errUsage, wantStderr: "usage: uvsh list-hash-runs"},
-		{name: "help", args: []string{"uvsh", "list-hash-runs", "-h"}, wantStderr: "usage: uvsh list-hash-runs"},
+		{name: "requires -db", args: []string{"uvsh", "hash", "list"}, wantErr: errUsage, wantStderr: "usage: uvsh hash list"},
+		{name: "rejects page below 1", args: []string{"uvsh", "hash", "list", "-db", "sqlite:x.db", "-page", "0"}, wantErr: errUsage, wantStderr: "usage: uvsh hash list"},
+		{name: "rejects two paths", args: []string{"uvsh", "hash", "list", "-db", "sqlite:x.db", "/a", "/b"}, wantErr: errUsage, wantStderr: "usage: uvsh hash list"},
+		{name: "help", args: []string{"uvsh", "hash", "list", "-h"}, wantStderr: "usage: uvsh hash list"},
 	})
 }
 
@@ -28,13 +28,13 @@ func TestListHashRuns(t *testing.T) {
 		err := run(t.Context(), append([]string{"uvsh"}, args...), &stdout, &stderr)
 		return stdout.String(), err
 	}
-	for _, args := range [][]string{{"hash", "-db", dsn}, {"hash", "-db", dsn, "-full", "-workers", "2", filepath.Join(root, "sub")}} {
+	for _, args := range [][]string{{"hash", "run", "-db", dsn}, {"hash", "run", "-db", dsn, "-full", "-workers", "2", filepath.Join(root, "sub")}} {
 		if _, err := cli(args...); err != nil {
 			t.Fatalf("%q: %v", args, err)
 		}
 	}
 
-	out, err := cli("list-hash-runs", "-db", dsn, "-page", "1", filepath.Join(root, "sub"))
+	out, err := cli("hash", "list", "-db", dsn, "-page", "1", filepath.Join(root, "sub"))
 	must(t, err)
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	// sub/b.txt was hashed whole by the first run: the second has nothing left.
@@ -51,10 +51,10 @@ func TestListHashRuns(t *testing.T) {
 			t.Errorf("line %d = %q, want %q in %s", i, lines[i], w, root)
 		}
 	}
-	if all, err := cli("list-hash-runs", "-db", dsn); err != nil || all != out {
+	if all, err := cli("hash", "list", "-db", dsn); err != nil || all != out {
 		t.Errorf("runs of every root = %q, %v; want the same lines", all, err)
 	}
-	if _, err := cli("list-hash-runs", "-db", dsn, t.TempDir()); !errors.Is(err, catalog.ErrNotFound) {
+	if _, err := cli("hash", "list", "-db", dsn, t.TempDir()); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("a path in no root: error = %v, want ErrNotFound", err)
 	}
 }

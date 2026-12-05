@@ -17,15 +17,15 @@ import (
 	"github.com/sandlayth/uvsh/internal/digest"
 )
 
-func runMissing(ctx context.Context, args []string, stdout, stderr io.Writer, logger *slog.Logger) (err error) {
-	fs := flag.NewFlagSet("missing", flag.ContinueOnError)
+func runScanMissing(ctx context.Context, args []string, stdout, stderr io.Writer, logger *slog.Logger) (err error) {
+	fs := flag.NewFlagSet("scan missing", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dsn := fs.String("db", "", "catalog `dsn`, as <backend>:<location> (required; backends: "+strings.Join(backend.Supported(), ", ")+")")
-	scan := fs.Int64("scan", 0, "the scan `id`, as uvsh list-scan-runs lists it (0: the root's last complete scan)")
+	scan := fs.Int64("scan", 0, "the scan `id`, as uvsh scan list lists it (0: the root's last complete scan)")
 	algo := fs.String("algo", digest.Default, "hash `algorithm`: "+strings.Join(digest.Algorithms(), ", "))
 	page := fs.Int("page", 1000, "files fetched per catalog query")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: uvsh missing -db dsn [-scan id] [-algo name] [-page n] path")
+		fmt.Fprintln(stderr, "usage: uvsh scan missing -db dsn [-scan id] [-algo name] [-page n] path")
 		fmt.Fprintln(stderr, "\nList the files a scan of the root holding path found missing, and where their")
 		fmt.Fprintln(stderr, "content is now: moved (to a file that appeared in that scan), copied (a file")
 		fmt.Fprintln(stderr, "that was there before still has it), gone, or unknown until more is hashed.")
@@ -79,7 +79,7 @@ func runMissing(ctx context.Context, args []string, stdout, stderr io.Writer, lo
 	logger.InfoContext(ctx, "missing", "scan", *scan, "moved", counts[catalog.Moved], "copied", counts[catalog.Copied],
 		"gone", counts[catalog.Gone], "unknown", counts[catalog.Unknown])
 	if counts[catalog.Unknown] > 0 {
-		logger.WarnContext(ctx, "some files can't be told yet: hash, then look again", "unknown", counts[catalog.Unknown])
+		logger.WarnContext(ctx, "some files can't be told yet: hash run, then look again", "unknown", counts[catalog.Unknown])
 	}
 	return nil
 }

@@ -26,7 +26,7 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 	page := fs.Int("page", 1000, "entries fetched per catalog query")
 	after := fs.String("after", "", "start after the entries named `name`")
 	limit := fs.Int("limit", 0, "stop after `n` entries (0: no limit)")
-	recursive := fs.Bool("R", false, "list everything below path, depth first, as scan -dry-run prints it")
+	recursive := fs.Bool("R", false, "list everything below path, depth first, as scan walk prints it")
 	dups := fs.Bool("dups", false, "add each file's duplicates in its own root and in the others")
 	algo := fs.String("algo", digest.Default, "with -dups, whose hashes to compare: "+strings.Join(digest.Algorithms(), ", "))
 	sameName := fs.Bool("enforce-name-matching", false, "with -dups, duplicates must have the same name too")

@@ -14,11 +14,11 @@ import (
 
 func TestMissingUsage(t *testing.T) {
 	runCLICases(t, []cliCase{
-		{name: "requires -db", args: []string{"uvsh", "missing", "/a"}, wantErr: errUsage, wantStderr: "usage: uvsh missing"},
-		{name: "requires a path", args: []string{"uvsh", "missing", "-db", "sqlite:x.db"}, wantErr: errUsage, wantStderr: "usage: uvsh missing"},
-		{name: "rejects a negative scan", args: []string{"uvsh", "missing", "-db", "sqlite:x.db", "-scan", "-1", "/a"}, wantErr: errUsage, wantStderr: "usage: uvsh missing"},
-		{name: "rejects an unknown algorithm", args: []string{"uvsh", "missing", "-db", "sqlite:x.db", "-algo", "md5", "/a"}, wantErr: errUsage, wantStderr: "usage: uvsh missing"},
-		{name: "help", args: []string{"uvsh", "missing", "-h"}, wantStderr: "usage: uvsh missing"},
+		{name: "requires -db", args: []string{"uvsh", "scan", "missing", "/a"}, wantErr: errUsage, wantStderr: "usage: uvsh scan missing"},
+		{name: "requires a path", args: []string{"uvsh", "scan", "missing", "-db", "sqlite:x.db"}, wantErr: errUsage, wantStderr: "usage: uvsh scan missing"},
+		{name: "rejects a negative scan", args: []string{"uvsh", "scan", "missing", "-db", "sqlite:x.db", "-scan", "-1", "/a"}, wantErr: errUsage, wantStderr: "usage: uvsh scan missing"},
+		{name: "rejects an unknown algorithm", args: []string{"uvsh", "scan", "missing", "-db", "sqlite:x.db", "-algo", "md5", "/a"}, wantErr: errUsage, wantStderr: "usage: uvsh scan missing"},
+		{name: "help", args: []string{"uvsh", "scan", "missing", "-h"}, wantStderr: "usage: uvsh scan missing"},
 	})
 }
 
@@ -48,31 +48,31 @@ func TestMissing(t *testing.T) {
 	// b.txt and keep.txt are longer than the partial size: only their first
 	// bytes are compared.
 	cliOK("init", "-db", dsn, "-partial-size", "6")
-	cliOK("scan", "-db", dsn, root)
-	cliOK("hash", "-db", dsn)
+	cliOK("scan", "run", "-db", dsn, root)
+	cliOK("hash", "run", "-db", dsn)
 	must(t, os.Rename(filepath.Join(root, "a.txt"), filepath.Join(root, "a2.txt")))
 	must(t, os.Remove(filepath.Join(root, "b.txt")))
 	must(t, os.Remove(filepath.Join(root, "c.txt")))
-	cliOK("scan", "-db", dsn, root)
+	cliOK("scan", "run", "-db", dsn, root)
 
 	// a2.txt isn't hashed yet: it may hold a.txt's content.
-	stdout, stderr, err := cli("missing", "-db", dsn, "-page", "1", root)
+	stdout, stderr, err := cli("scan", "missing", "-db", dsn, "-page", "1", root)
 	want := "unknown\t-\t" + filepath.Join(root, "a.txt") + "\t-\n" +
 		"copied\tmaybe\t" + filepath.Join(root, "b.txt") + "\t" + filepath.Join(root, "keep.txt") + "\n" +
 		"gone\t-\t" + filepath.Join(root, "c.txt") + "\t-\n"
-	if err != nil || stdout != want || !strings.Contains(stderr, "moved=0 copied=1 gone=1 unknown=1") || !strings.Contains(stderr, "hash, then look again") {
+	if err != nil || stdout != want || !strings.Contains(stderr, "moved=0 copied=1 gone=1 unknown=1") || !strings.Contains(stderr, "hash run, then look again") {
 		t.Errorf("before hashing: stdout = %q, stderr = %q, err = %v; want %q", stdout, stderr, err, want)
 	}
 
-	cliOK("hash", "-db", dsn)
+	cliOK("hash", "run", "-db", dsn)
 	want = "moved\tsame\t" + filepath.Join(root, "a.txt") + "\t" + filepath.Join(root, "a2.txt") + "\n" + want[strings.Index(want, "copied"):]
-	if got := cliOK("missing", "-db", dsn, filepath.Join(root, "a2.txt")); got != want {
+	if got := cliOK("scan", "missing", "-db", dsn, filepath.Join(root, "a2.txt")); got != want {
 		t.Errorf("after hashing:\n got %q\nwant %q", got, want)
 	}
-	if got := cliOK("missing", "-db", dsn, "-scan", "1", root); got != "" {
+	if got := cliOK("scan", "missing", "-db", dsn, "-scan", "1", root); got != "" {
 		t.Errorf("the first scan found %q missing, want nothing", got)
 	}
-	if _, _, err := cli("missing", "-db", dsn, "-scan", "99", root); !errors.Is(err, catalog.ErrNotFound) {
+	if _, _, err := cli("scan", "missing", "-db", dsn, "-scan", "99", root); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("an unknown scan: error = %v, want ErrNotFound", err)
 	}
 }
@@ -120,15 +120,15 @@ func TestLsMissing(t *testing.T) {
 		}
 		return got
 	}
-	cli("scan", "-db", dsn, root)
-	cli("hash", "-db", dsn)
+	cli("scan", "run", "-db", dsn, root)
+	cli("hash", "run", "-db", dsn)
 	must(t, os.Remove(filepath.Join(root, "sub/b.txt")))
 	must(t, os.Remove(filepath.Join(root, "sub/d.txt"))) // keep.txt has its content
 	must(t, os.Rename(filepath.Join(root, "sub/c.txt"), filepath.Join(root, "sub/c2.txt")))
-	cli("scan", "-db", dsn, root) // scan 2
+	cli("scan", "run", "-db", dsn, root) // scan 2
 	must(t, os.Remove(filepath.Join(root, "a.txt")))
-	cli("scan", "-db", dsn, root) // scan 3
-	cli("hash", "-db", dsn)
+	cli("scan", "run", "-db", dsn, root) // scan 3
+	cli("hash", "run", "-db", dsn)
 
 	for _, tt := range []struct {
 		args []string
@@ -148,7 +148,7 @@ func TestLsMissing(t *testing.T) {
 		}
 	}
 	// Still listed after a scan that finds nothing new.
-	cli("scan", "-db", dsn, root)
+	cli("scan", "run", "-db", dsn, root)
 	if got := lsMissing(root); len(got) != 2 {
 		t.Errorf("after another scan: ls -missing = %q, want the 2 files", got)
 	}

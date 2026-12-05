@@ -30,7 +30,7 @@ func scannedTree(t *testing.T) (root, dsn string) {
 	}
 	dsn = "sqlite:" + filepath.Join(t.TempDir(), "catalog.db")
 	var stdout, stderr bytes.Buffer
-	if err := run(t.Context(), []string{"uvsh", "scan", "-db", dsn, root}, &stdout, &stderr); err != nil {
+	if err := run(t.Context(), []string{"uvsh", "scan", "run", "-db", dsn, root}, &stdout, &stderr); err != nil {
 		t.Fatalf("scan: %v, stderr = %q", err, stderr.String())
 	}
 	return root, dsn
@@ -175,8 +175,8 @@ func TestLsDups(t *testing.T) {
 		}
 		return got
 	}
-	cli("scan", "-db", dsn, one)
-	cli("scan", "-db", dsn, two)
+	cli("scan", "run", "-db", dsn, one)
+	cli("scan", "run", "-db", dsn, two)
 
 	// Before hashing, only sizes tell.
 	want := []string{"a.txt 0-4 0-1", "b.txt 0-4 0-1", "c.txt 0-4 0-1", "d.txt 0-4 0-1", "empty - -", "other.txt 0-4 0-1", "solo.txt 0 0"}
@@ -184,7 +184,7 @@ func TestLsDups(t *testing.T) {
 		t.Errorf("before hashing:\n got %q\nwant %q", got, want)
 	}
 
-	cli("hash", "-db", dsn)
+	cli("hash", "run", "-db", dsn)
 	for _, tt := range []struct {
 		name string
 		args []string

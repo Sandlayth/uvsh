@@ -16,8 +16,8 @@ import (
 	"github.com/sandlayth/uvsh/internal/index"
 )
 
-func runHash(ctx context.Context, args []string, stderr io.Writer, logger *slog.Logger) (err error) {
-	fs := flag.NewFlagSet("hash", flag.ContinueOnError)
+func runHashRun(ctx context.Context, args []string, stderr io.Writer, logger *slog.Logger) (err error) {
+	fs := flag.NewFlagSet("hash run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dsn := fs.String("db", "", "catalog `dsn`, as <backend>:<location> (required; backends: "+strings.Join(backend.Supported(), ", ")+")")
 	full := fs.Bool("full", false, "hash whole files, not just their first bytes")
@@ -26,7 +26,7 @@ func runHash(ctx context.Context, args []string, stderr io.Writer, logger *slog.
 	buffer := fs.Int("buffer", 256<<10, "bytes read at a time, per worker")
 	batch := fs.Int("batch", 1000, "hashes written per catalog transaction")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: uvsh hash -db dsn [-full] [-algo name] [-workers n] [-buffer bytes] [-batch n] [dir]")
+		fmt.Fprintln(stderr, "usage: uvsh hash run -db dsn [-full] [-algo name] [-workers n] [-buffer bytes] [-batch n] [dir]")
 		fmt.Fprintln(stderr, "\nHash the scanned files below dir, or in every root, that have no hash yet or")
 		fmt.Fprintln(stderr, "changed since theirs. Files that changed since the last scan are left for")
 		fmt.Fprintln(stderr, "after the next one.")
@@ -96,7 +96,7 @@ func runHash(ctx context.Context, args []string, stderr io.Writer, logger *slog.
 	}
 	logger.InfoContext(ctx, "hash complete", attrs...)
 	if total.Changed > 0 {
-		logger.WarnContext(ctx, "some files changed since the last scan: scan, then hash again", "changed", total.Changed)
+		logger.WarnContext(ctx, "some files changed since the last scan: scan run, then hash run again", "changed", total.Changed)
 	}
 	if total.Failed > 0 {
 		return fmt.Errorf("hash finished with %d errors", total.Failed)

@@ -49,7 +49,7 @@ func TestInitPartialSize(t *testing.T) {
 	}
 	dir := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(dir, "f"), []byte("x"), 0o644))
-	for _, args := range [][]string{{"scan", "-db", dsn, dir}, {"hash", "-db", dsn}} {
+	for _, args := range [][]string{{"scan", "run", "-db", dsn, dir}, {"hash", "run", "-db", dsn}} {
 		if _, err := cli(args...); err != nil {
 			t.Fatalf("%q: %v", args, err)
 		}

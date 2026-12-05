@@ -38,7 +38,7 @@ measure() {
 	echo "peak_rss_kib=${hwm:-n/a} written_kib=$(if [ -n "$written" ]; then echo $((written / 1024)); else echo n/a; fi)"
 }
 
-if [ -n "$DSN" ]; then set -- scan -db "$DSN"; else set -- scan -dry-run; fi
+if [ -n "$DSN" ]; then set -- scan run -db "$DSN"; else set -- scan walk; fi
 [ -z "$EXCLUDES" ] || set -- "$@" -exclude-from "$EXCLUDES"
 
 err=$(mktemp)

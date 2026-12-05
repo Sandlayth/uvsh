@@ -48,9 +48,14 @@ func TestRun(t *testing.T) {
 		{name: "bad flag", args: []string{"uvsh", "-nope"}, wantErr: errUsage, wantStderr: "flag provided but not defined"},
 		{name: "help", args: []string{"uvsh", "-h"}, wantStderr: "usage:"},
 		{name: "version", args: []string{"uvsh", "version"}, wantStdout: "platform:"},
-		{name: "debug logs dispatch", args: []string{"uvsh", "-log-level", "debug", "version"}, wantStdout: "uvsh ", wantStderr: "command=version"},
-		{name: "level is case-insensitive", args: []string{"uvsh", "-log-level=DEBUG", "version"}, wantStdout: "uvsh ", wantStderr: "command=version"},
+		{name: "debug logs dispatch", args: []string{"uvsh", "-log-level", "debug", "version"}, wantStdout: "uvsh ", wantStderr: `command="uvsh version"`},
+		{name: "level is case-insensitive", args: []string{"uvsh", "-log-level=DEBUG", "version"}, wantStdout: "uvsh ", wantStderr: `command="uvsh version"`},
 		{name: "info hides debug", args: []string{"uvsh", "version"}, wantStdout: "uvsh "},
 		{name: "invalid level", args: []string{"uvsh", "-log-level", "loud", "version"}, wantErr: errUsage, wantStderr: `invalid value "loud"`},
+		{name: "help lists the commands", args: []string{"uvsh", "-h"}, wantStderr: "  scan     record directories"},
+		{name: "a group needs a command", args: []string{"uvsh", "scan"}, wantErr: errUsage, wantStderr: "usage: uvsh scan <command>"},
+		{name: "a group's help lists its commands", args: []string{"uvsh", "hash", "-h"}, wantStderr: "  list  list the hash runs"},
+		{name: "unknown command in a group", args: []string{"uvsh", "scan", "nope"}, wantErr: errUsage, wantStderr: `uvsh scan: unknown command "nope"`},
+		{name: "debug logs the full command", args: []string{"uvsh", "-log-level", "debug", "scan", "list", "-h"}, wantStderr: `command="uvsh scan list"`},
 	})
 }

@@ -14,23 +14,23 @@ import (
 
 func TestListScanRunsUsage(t *testing.T) {
 	runCLICases(t, []cliCase{
-		{name: "requires -db", args: []string{"uvsh", "list-scan-runs"}, wantErr: errUsage, wantStderr: "usage: uvsh list-scan-runs"},
-		{name: "rejects page below 1", args: []string{"uvsh", "list-scan-runs", "-db", "sqlite:x.db", "-page", "0"}, wantErr: errUsage, wantStderr: "usage: uvsh list-scan-runs"},
-		{name: "rejects two paths", args: []string{"uvsh", "list-scan-runs", "-db", "sqlite:x.db", "/a", "/b"}, wantErr: errUsage, wantStderr: "usage: uvsh list-scan-runs"},
-		{name: "help", args: []string{"uvsh", "list-scan-runs", "-h"}, wantStderr: "usage: uvsh list-scan-runs"},
+		{name: "requires -db", args: []string{"uvsh", "scan", "list"}, wantErr: errUsage, wantStderr: "usage: uvsh scan list"},
+		{name: "rejects page below 1", args: []string{"uvsh", "scan", "list", "-db", "sqlite:x.db", "-page", "0"}, wantErr: errUsage, wantStderr: "usage: uvsh scan list"},
+		{name: "rejects two paths", args: []string{"uvsh", "scan", "list", "-db", "sqlite:x.db", "/a", "/b"}, wantErr: errUsage, wantStderr: "usage: uvsh scan list"},
+		{name: "help", args: []string{"uvsh", "scan", "list", "-h"}, wantStderr: "usage: uvsh scan list"},
 	})
 }
 
 func TestListScanRuns(t *testing.T) {
 	root, dsn := scannedTree(t)
 	var stdout, stderr bytes.Buffer
-	if err := run(t.Context(), []string{"uvsh", "scan", "-db", dsn, root}, &stdout, &stderr); err != nil {
+	if err := run(t.Context(), []string{"uvsh", "scan", "run", "-db", dsn, root}, &stdout, &stderr); err != nil {
 		t.Fatalf("rescan: %v, stderr = %q", err, stderr.String())
 	}
 	scans := func(args ...string) (string, error) {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
-		err := run(t.Context(), append([]string{"uvsh", "list-scan-runs", "-db", dsn, "-page", "1"}, args...), &stdout, &stderr)
+		err := run(t.Context(), append([]string{"uvsh", "scan", "list", "-db", dsn, "-page", "1"}, args...), &stdout, &stderr)
 		return stdout.String(), err
 	}
 
