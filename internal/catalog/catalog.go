@@ -22,6 +22,7 @@ var (
 	ErrExists       = errors.New("already exists")
 	ErrInvalidName  = errors.New("invalid name")
 	ErrNotEmpty     = errors.New("not empty")
+	ErrIsLink       = errors.New("is a symlink")
 )
 
 // Catalog is what every storage engine provides.
@@ -98,6 +99,20 @@ type Catalog interface {
 	// exist; with parents, the missing parents are made too, and a folder
 	// already at p is fine.
 	MakeDir(ctx context.Context, tree, p string, parents bool) error
+	// AddToTree adds the file at path, an absolute disk path in the catalog,
+	// to the folder dir of tree, under its own name. A dir becomes a folder
+	// of the same name, holding in turn what the dir holds; links in it are
+	// skipped. What is already there fails with ErrExists, unless merge:
+	// existing folders are then reused, and the files already in them skipped.
+	AddToTree(ctx context.Context, tree, dir, path string, merge bool) (AddStats, error)
+	// StatTree returns what is at p in tree: the folder named so, or else
+	// every file named so, in id order. Their Path is their name, or "." for
+	// the top.
+	StatTree(ctx context.Context, tree, p string) ([]TreeEntry, error)
+	// ListTree returns up to limit nodes of the folder at p in tree that
+	// sort after after, by name then id. Files whose entry went missing are
+	// listed too.
+	ListTree(ctx context.Context, tree, p string, after TreeCursor, limit int) ([]TreeEntry, error)
 	Close() error
 }
 

@@ -275,6 +275,16 @@ expect "hash -full big run: its dir" [ "$(run 2 | cut -f7)" = big ]
 "$UVSH" tree mkdir -db "sqlite:$db" -p Events:/2023/Japan 2>/dev/null || true
 expect "tree mkdir of an existing folder exits 1" exits_1 "$UVSH" tree mkdir -db "sqlite:$db" Events:/2023
 expect "ls lists the tree after the root" [ "$("$UVSH" ls -db "sqlite:$db" 2>/dev/null | cut -f1,4 | tail -n 1)" = "$(printf 'tree\tEvents:')" ]
+"$UVSH" tree add -db "sqlite:$db" Events:/2023/Japan "$real/photos" "$real/docs/readme-renamed.txt" 2>/dev/null || true
+expect "tree add of a folder already there exits 1" exits_1 "$UVSH" tree add -db "sqlite:$db" Events:/2023/Japan "$real/photos"
+expect "tree add -force merges it" "$UVSH" tree add -db "sqlite:$db" -force Events:/2023/Japan "$real/photos"
+# A copied folder holds what the disk folder held, its links left out; its
+# folders are dated when copied.
+"$UVSH" ls -db "sqlite:$db" -R "$real/photos" 2>/dev/null | grep -v '^link' | cut -f1,2,4 >"$DIR/photos.out" || true
+"$UVSH" ls -db "sqlite:$db" -R Events:/2023/Japan/photos 2>/dev/null | cut -f1,2,4 >"$DIR/tree-photos.out" || true
+expect "ls -R of photos lists more than photos itself" [ "$(wc -l <"$DIR/photos.out" | tr -d ' ')" -gt 1 ]
+expect "ls -R of a copied folder matches ls -R on disk" same "$DIR/photos.out" "$DIR/tree-photos.out"
+expect "ls in a tree shows the file's disk path" [ "$("$UVSH" ls -db "sqlite:$db" Events:/2023/Japan/readme-renamed.txt 2>/dev/null | cut -f5,6)" = "$(printf '%s\tpresent' "$real/docs/readme-renamed.txt")" ]
 expect "tree delete of a tree with folders exits 1" exits_1 "$UVSH" tree delete -db "sqlite:$db" Events
 "$UVSH" tree delete -db "sqlite:$db" -force Events 2>/dev/null || true
 expect "tree delete removes it" [ "$("$UVSH" ls -db "sqlite:$db" 2>/dev/null | cut -f1 | sort -u)" = root ]

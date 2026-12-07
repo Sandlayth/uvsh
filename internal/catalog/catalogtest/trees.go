@@ -2,7 +2,9 @@ package catalogtest
 
 import (
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sandlayth/uvsh/internal/catalog"
@@ -130,5 +132,219 @@ func testMakeDirParents(t *testing.T, open Opener) {
 	must(t, c.DeleteTree(ctx, "Events", true))
 	if err := c.DeleteTree(ctx, "Events", true); !errors.Is(err, catalog.ErrNotFound) {
 		t.Errorf("deleting Events twice: error = %v, want ErrNotFound", err)
+	}
+}
+
+// treeLines pages through the folder at p in tree, page nodes at a time.
+func treeLines(t *testing.T, c catalog.Catalog, tree, p string, page int) []string {
+	t.Helper()
+	var got []string
+	var after catalog.TreeCursor
+	for {
+		nodes, err := c.ListTree(t.Context(), tree, p, after, page)
+		if err != nil {
+			t.Fatalf("ListTree(%s, %s, page %d): %v", tree, p, page, err)
+		}
+		for _, n := range nodes {
+			got = append(got, treeLine(n))
+		}
+		if len(nodes) < page {
+			return got
+		}
+		last := nodes[len(nodes)-1]
+		after = catalog.TreeCursor{Name: last.Path, ID: last.ID}
+	}
+}
+
+func treeLine(n catalog.TreeEntry) string {
+	line := fmt.Sprintf("%s %s %d %s", n.Kind, n.Path, n.Size, n.Source)
+	if n.Missing {
+		line += " missing"
+	}
+	return strings.TrimSpace(line)
+}
+
+func addToTree(t *testing.T, c catalog.Catalog, tree, dir, path string, merge bool, want catalog.AddStats) {
+	t.Helper()
+	got, err := c.AddToTree(t.Context(), tree, dir, path, merge)
+	if err != nil || got != want {
+		t.Fatalf("AddToTree(%s, %s, %s, %v) = %+v, %v; want %+v", tree, dir, path, merge, got, err, want)
+	}
+}
+
+// Adding a disk folder copies it: a folder of the same name, holding its
+// files and, in turn, its folders.
+
+func testAddToTree(t *testing.T, open Opener) {
+	c := open(t)
+	ctx := t.Context()
+	record(t, c, "/data", 1000, sample)
+	record(t, c, "/other", 1000, tree{{"./", 0, t0}, {"a.txt", 5, t0}, {"photos", 7, t0}})
+	record(t, c, "/links", 1000, tree{{"./", 0, t0}, {"d/", 0, t0}, {"d/f.txt", 1, t0}, {"d/y -> f.txt", 0, t0}, {"y -> d", 0, t0}})
+	must(t, c.CreateTree(ctx, "Events"))
+	must(t, c.MakeDir(ctx, "Events", "2023", false))
+	addToTree(t, c, "Events", "2023", "/data/a.txt", false, catalog.AddStats{Files: 1})
+	addToTree(t, c, "Events", "2023", "/data/photos", false, catalog.AddStats{Folders: 2, Files: 2})
+	addToTree(t, c, "Events", ".", "/links/d", false, catalog.AddStats{Folders: 1, Files: 1, Links: 1})
+	// Files of the same name, from elsewhere, sit next to each other and to
+	// a folder.
+	addToTree(t, c, "Events", "2023", "/other/a.txt", false, catalog.AddStats{Files: 1})
+	addToTree(t, c, "Events", "2023", "/other/photos", false, catalog.AddStats{Files: 1})
+	// What was copied is a folder like any other.
+	addToTree(t, c, "Events", "2023/photos", "/data/zz.txt", false, catalog.AddStats{Files: 1})
+	must(t, c.MakeDir(ctx, "Events", "2023/photos/2023/Kyoto", false))
+	must(t, c.MakeDir(ctx, "Events", "2023/a.txt", false))
+
+	for p, want := range map[string][]string{
+		".": {"dir 2023 0", "dir d 0"},
+		"2023": {"file a.txt 3 /data/a.txt", "file a.txt 5 /other/a.txt", "dir a.txt 0",
+			"dir photos 0", "file photos 7 /other/photos"}, // same names in the order added
+		"2023/photos":      {"dir 2023 0", "file z.txt 1 /data/photos/z.txt", "file zz.txt 2 /data/zz.txt"},
+		"2023/photos/2023": {"dir Kyoto 0", "file img.jpg 100 /data/photos/2023/img.jpg"},
+		"d":                {"file f.txt 1 /links/d/f.txt"},
+	} {
+		if got := treeLines(t, c, "Events", p, 1000); !slices.Equal(got, want) {
+			t.Errorf("ListTree(Events, %s) = %q, want %q", p, got, want)
+		}
+	}
+
+	for _, tt := range []struct {
+		dir, path string
+		want      error
+	}{
+		{"2023", "/data/a.txt", catalog.ErrExists},
+		{"2023", "/data/photos", catalog.ErrExists},
+		{"2023", "/data/nope", catalog.ErrNotFound},
+		{"2023", "/elsewhere/a.txt", catalog.ErrNotFound},
+		{".", "/links/y", catalog.ErrIsLink},
+		{"2024", "/data/zz.txt", catalog.ErrNotFound},
+		{"2023/photos/z.txt", "/data/zz.txt", catalog.ErrNotDir},
+		{"2023/", "/data/zz.txt", catalog.ErrInvalidName},
+	} {
+		if _, err := c.AddToTree(ctx, "Events", tt.dir, tt.path, false); !errors.Is(err, tt.want) {
+			t.Errorf("AddToTree(Events, %s, %s) error = %v, want %v", tt.dir, tt.path, err, tt.want)
+		}
+	}
+	if _, err := c.AddToTree(ctx, "Nope", ".", "/data/a.txt", false); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("unknown tree: error = %v, want ErrNotFound", err)
+	}
+	// A folder of that name is there, even empty: the copy is refused.
+	must(t, c.MakeDir(ctx, "Events", "2024/photos", true))
+	if _, err := c.AddToTree(ctx, "Events", "2024", "/data/photos", false); !errors.Is(err, catalog.ErrExists) {
+		t.Errorf("onto an empty folder: error = %v, want ErrExists", err)
+	}
+
+	// Merging adds what is new on disk and skips what is there.
+	record(t, c, "/data", 1000, tree{
+		{"./", 0, t0}, {"a.txt", 3, t0}, {"photos/", 0, t0}, {"photos/2023/", 0, t0}, {"photos/2023/img.jpg", 100, t0},
+		{"photos/new.txt", 4, t0}, {"photos/z.txt", 1, t0}, {"zz.txt", 2, t0},
+	})
+	addToTree(t, c, "Events", "2023", "/data/photos", true, catalog.AddStats{Files: 1, Skipped: 2})
+	addToTree(t, c, "Events", "2023", "/data/a.txt", true, catalog.AddStats{Skipped: 1})
+	addToTree(t, c, "Events", ".", "/data", true, catalog.AddStats{Folders: 3, Files: 5})
+	if got, want := treeLines(t, c, "Events", "2023/photos", 1000), []string{
+		"dir 2023 0", "file new.txt 4 /data/photos/new.txt", "file z.txt 1 /data/photos/z.txt", "file zz.txt 2 /data/zz.txt",
+	}; !slices.Equal(got, want) {
+		t.Errorf("after merging: 2023/photos = %q, want %q", got, want)
+	}
+
+	// The root "/" has no name to give a folder.
+	slash := open(t)
+	record(t, slash, "/", 1000, tree{{"./", 0, t0}})
+	must(t, slash.CreateTree(ctx, "Events"))
+	if _, err := slash.AddToTree(ctx, "Events", ".", "/", false); !errors.Is(err, catalog.ErrInvalidName) {
+		t.Errorf("adding /: error = %v, want ErrInvalidName", err)
+	}
+}
+
+func testListTree(t *testing.T, open Opener) {
+	c := open(t)
+	ctx := t.Context()
+	record(t, c, "/data", 1000, sample)
+	record(t, c, "/other", 1000, tree{{"./", 0, t0}, {"a.txt", 5, t0}, {"b.txt", 6, t0}})
+	must(t, c.CreateTree(ctx, "Events"))
+	must(t, c.MakeDir(ctx, "Events", "2023/Japan", true))
+	addToTree(t, c, "Events", "2023", "/data/a.txt", false, catalog.AddStats{Files: 1})
+	addToTree(t, c, "Events", "2023", "/other/a.txt", false, catalog.AddStats{Files: 1})
+	addToTree(t, c, "Events", "2023", "/other/b.txt", false, catalog.AddStats{Files: 1})
+	must(t, c.MakeDir(ctx, "Events", "2023/a.txt", false))
+
+	want := []string{"dir Japan 0", "file a.txt 3 /data/a.txt", "file a.txt 5 /other/a.txt", "dir a.txt 0", "file b.txt 6 /other/b.txt"}
+	for _, page := range []int{1, 2, 3, 1000} {
+		if got := treeLines(t, c, "Events", "2023", page); !slices.Equal(got, want) {
+			t.Errorf("ListTree(Events, 2023, page %d) = %q, want %q", page, got, want)
+		}
+	}
+	nodes, err := c.ListTree(ctx, "Events", "2023", catalog.TreeCursor{}, 10)
+	must(t, err)
+	ids := map[int64]bool{}
+	for _, n := range nodes {
+		ids[n.ID] = true
+	}
+	if len(ids) != len(want) || ids[0] {
+		t.Errorf("node ids = %v, want %d distinct ones", ids, len(want))
+	}
+
+	for p, want := range map[string][]string{
+		".":          {"dir . 0"},
+		"2023/Japan": {"dir Japan 0"},
+		"2023/a.txt": {"dir a.txt 0"}, // the folder alone
+		"2023/b.txt": {"file b.txt 6 /other/b.txt"},
+	} {
+		found, err := c.StatTree(ctx, "Events", p)
+		var got []string
+		for _, n := range found {
+			got = append(got, treeLine(n))
+			if n.ModTime.IsZero() || n.ID == 0 {
+				t.Errorf("StatTree(Events, %s): %+v has no time or id", p, n)
+			}
+		}
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("StatTree(Events, %s) = %q, %v; want %q", p, got, err, want)
+		}
+	}
+	// Without the folder, the name stands for every file of that name.
+	must(t, c.CreateTree(ctx, "Albums"))
+	addToTree(t, c, "Albums", ".", "/data/a.txt", false, catalog.AddStats{Files: 1})
+	addToTree(t, c, "Albums", ".", "/other/a.txt", false, catalog.AddStats{Files: 1})
+	found, err := c.StatTree(ctx, "Albums", "a.txt")
+	if err != nil || len(found) != 2 || found[0].Source != "/data/a.txt" || found[1].Source != "/other/a.txt" {
+		t.Errorf("StatTree(Albums, a.txt) = %+v, %v; want both files, in the order added", found, err)
+	}
+
+	for _, tt := range []struct {
+		p    string
+		want error
+	}{
+		{"2023/b.txt", catalog.ErrNotDir},
+		{"2023/b.txt/x", catalog.ErrNotDir},
+		{"2023/nope", catalog.ErrNotFound},
+		{"2023/nope/x", catalog.ErrNotFound},
+		{"2023/", catalog.ErrInvalidName},
+	} {
+		if _, err := c.ListTree(ctx, "Events", tt.p, catalog.TreeCursor{}, 10); !errors.Is(err, tt.want) {
+			t.Errorf("ListTree(Events, %s) error = %v, want %v", tt.p, err, tt.want)
+		}
+	}
+	for _, p := range []string{"2023/nope", "2023/nope/x"} {
+		if _, err := c.StatTree(ctx, "Events", p); !errors.Is(err, catalog.ErrNotFound) {
+			t.Errorf("StatTree(%s) error = %v, want ErrNotFound", p, err)
+		}
+	}
+	if _, err := c.StatTree(ctx, "Nope", "."); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("StatTree of an unknown tree: error = %v, want ErrNotFound", err)
+	}
+	if _, err := c.ListTree(ctx, "Nope", ".", catalog.TreeCursor{}, 10); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("unknown tree: error = %v, want ErrNotFound", err)
+	}
+	if _, err := c.ListTree(ctx, "Events", ".", catalog.TreeCursor{}, 0); err == nil {
+		t.Error("limit 0 succeeded")
+	}
+
+	// Gone from the disk: the node stays, marked missing.
+	record(t, c, "/data", 1000, tree{{"./", 0, t0}, {"zz.txt", 2, t0}})
+	if got, want := treeLines(t, c, "Events", "2023", 1), []string{"dir Japan 0",
+		"file a.txt 3 /data/a.txt missing", "file a.txt 5 /other/a.txt", "dir a.txt 0", "file b.txt 6 /other/b.txt"}; !slices.Equal(got, want) {
+		t.Errorf("after the rescan: 2023 = %q, want %q", got, want)
 	}
 }

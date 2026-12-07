@@ -35,13 +35,17 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 	missing := fs.Bool("missing", false, "list the files at or below path that went missing and whose content may be lost")
 	since := fs.Int64("since", 0, "with -missing, only what the scans from this `id` on found missing")
 	all := fs.Bool("all", false, "with -missing, also the files whose content was moved or copied")
+	ids := fs.Bool("ids", false, "in a tree, add each node's id: what tells apart files of the same name")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: uvsh ls -db dsn [-page n] [-after name] [-limit n] [dup flags] [path]")
 		fmt.Fprintln(stderr, "       uvsh ls -db dsn -R [-page n] [dup flags] path")
 		fmt.Fprintln(stderr, "       uvsh ls -db dsn -missing [-since id] [-all] [-algo name] [-page n] path")
+		fmt.Fprintln(stderr, "       uvsh ls -db dsn [-R] [-ids] [-page n] [-after name] [-limit n] tree:/path")
 		fmt.Fprintln(stderr, "\ndup flags: -dups [-algo name] [-enforce-name-matching] [-max-dups n] [-max-external-dups n]")
 		fmt.Fprintln(stderr, "\nList a directory from the catalog, without touching the disk. Without a path,")
-		fmt.Fprintln(stderr, "list the registered roots, then the trees.")
+		fmt.Fprintln(stderr, "list the registered roots, then the trees. In a tree, each line adds the file's")
+		fmt.Fprintln(stderr, "disk path and whether it is present or missing, \"-\" for a folder; a name")
+		fmt.Fprintln(stderr, "that is both a folder's and files' lists the folder.")
 		fmt.Fprintln(stderr, "\nflags:")
 		fs.PrintDefaults()
 	}
@@ -56,7 +60,11 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	pageOpts := *after != "" || *limit != 0
-	if *dsn == "" || fs.NArg() > 1 || *page < 1 || *limit < 0 || (fs.NArg() == 0 && (pageOpts || *recursive || *dups || *missing)) ||
+	treeName, inTree, treeOK := "", "", false
+	if fs.NArg() == 1 {
+		treeName, inTree, treeOK = treePath(fs.Arg(0))
+	}
+	if *dsn == "" || fs.NArg() > 1 || (treeOK && (*dups || *missing || set["algo"])) || (*ids && !treeOK) || *page < 1 || *limit < 0 || (fs.NArg() == 0 && (pageOpts || *recursive || *dups || *missing)) ||
 		(*recursive && pageOpts) || (set["algo"] && !*dups && !*missing) || (set["enforce-name-matching"] && !*dups) ||
 		(*missing && (*dups || *recursive || pageOpts)) || ((set["since"] || set["all"]) && !*missing) || *since < 0 ||
 		!slices.Contains(digest.Algorithms(), *algo) ||
@@ -89,6 +97,9 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 		return nil
 	}
 
+	if treeOK {
+		return lsTree(ctx, cat, treeName, inTree, *recursive, *ids, *after, *limit, *page, stdout)
+	}
 	// No EvalSymlinks: the path is looked up in the catalog, never on disk.
 	dir, err := filepath.Abs(fs.Arg(0))
 	if err != nil {

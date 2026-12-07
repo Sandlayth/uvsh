@@ -30,7 +30,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh scan missing` | What a scan found missing, and whether its content was moved, still has a copy, or is gone. |
 | `uvsh hash run` | Hash the content of scanned files: their first 64 KiB by default, or whole files. Later runs only hash what is new or changed. |
 | `uvsh hash list` | The history of hash runs: what each hashed, how, how long it took and how it ended. |
-| `uvsh tree create`, `delete`, `mkdir` | Make virtual trees: your own folders, kept in the catalog only, to hold files from any root. |
+| `uvsh tree create`, `delete`, `mkdir`, `add` | Make virtual trees: your own folders, kept in the catalog only, holding files from any root. |
 | `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots and the trees. Symlinks show what they resolve to; `-dups` shows how many copies each file has, and can keep only the files without one. |
 | `uvsh find` | The entries of the catalog with a given content (by its digest), with the same content as a file, or with a name. |
 | `uvsh version` | Build information. |
@@ -176,12 +176,29 @@ already exist, and the folder must not.
 
 - `-p`: make the missing parents too, and accept a folder that already exists.
 
-### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [-R] [-dups [-algo name] [-enforce-name-matching]] [-max-dups n] [-max-external-dups n] [-missing [-since id] [-all]] [path]`
+### `uvsh tree add -db dsn [-force] tree:/folder path...`
+
+Adds files of the catalog to a folder of a tree, under their names on disk.
+A folder is copied: a folder of the same name, holding its files and, in
+turn, its folders, symlinks left out. Files from different places can share
+a name, with each other and with a folder; `ls -ids` tells them apart. A
+file that later goes missing from the disk stays in the tree, marked
+missing. A file or folder already there is refused.
+
+- `-force`: merge a folder into the one already there, adding only what it
+  doesn't hold yet, and skip the files already there. Adding a folder again
+  with `-force` brings in what appeared on disk since.
+
+### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [-R] [-ids] [-dups [-algo name] [-enforce-name-matching]] [-max-dups n] [-max-external-dups n] [-missing [-since id] [-all]] [path]`
 
 Lists the directory at `path`, in byte order of names. Without a path, lists
-the registered roots, then the trees. `-R` lists everything below `path`, depth first, in the
-format of `scan walk`.
+the registered roots, then the trees. `path` can be in a tree, as
+`tree:/path`: each line then has two more columns, the file's disk path and
+`present` or `missing`, both `-` for a folder. A name that is both a
+folder's and files' lists the folder; a name of files only lists them all.
+The dup flags and `-missing` apply to disk paths only.
 
+- `-ids`: in a tree, add each node's id as a last column.
 - `-page n`: entries fetched per catalog query (default 1000). Memory is one
   page per open directory, whatever the directory's size.
 - `-after name`: start after the entry named `name`.

@@ -8,10 +8,9 @@ CREATE TABLE trees (
 	created_ns INTEGER NOT NULL
 ) STRICT;
 
--- A tree's nodes, laid out like entries. A node without entry_id is a folder
--- made in the tree; with one, it shows that entry: a file, or a disk folder
--- whose contents are listed live from entries. Deleting a node deletes what
--- it holds.
+-- A tree's nodes. A node without entry_id is a folder; with one, it shows
+-- that file. Adding a disk folder makes a folder and adds what it holds.
+-- Deleting a node deletes what it holds.
 CREATE TABLE nodes (
 	id        INTEGER PRIMARY KEY,
 	tree_id   INTEGER NOT NULL REFERENCES trees(id) ON DELETE CASCADE,
@@ -19,9 +18,17 @@ CREATE TABLE nodes (
 	name      TEXT    NOT NULL,                               -- '' for a tree's top folder
 	entry_id  INTEGER REFERENCES entries(id),
 	added_ns  INTEGER NOT NULL,
-	UNIQUE (parent_id, name),
 	CHECK (parent_id IS NOT NULL OR (name = '' AND entry_id IS NULL))
 ) STRICT;
 
--- As for entries: UNIQUE alone would allow several top folders per tree.
+-- As for entries, a tree has one top folder.
 CREATE UNIQUE INDEX nodes_one_top ON nodes (tree_id) WHERE parent_id IS NULL;
+
+-- A folder's contents in name order. Files from different places can share
+-- a name, with each other and with a folder, so the id breaks ties.
+CREATE INDEX nodes_children ON nodes (parent_id, name, id);
+
+-- A folder's name is unique among the folders next to it, and a file is in
+-- a folder at most once.
+CREATE UNIQUE INDEX nodes_folder_names ON nodes (parent_id, name) WHERE entry_id IS NULL;
+CREATE UNIQUE INDEX nodes_files ON nodes (parent_id, entry_id) WHERE entry_id IS NOT NULL;
