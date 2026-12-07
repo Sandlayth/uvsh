@@ -19,6 +19,9 @@ var (
 	ErrHashed       = errors.New("catalog already holds hashes")
 	ErrNotHashed    = errors.New("no valid hash")
 	ErrNotFile      = errors.New("not a file")
+	ErrExists       = errors.New("already exists")
+	ErrInvalidName  = errors.New("invalid name")
+	ErrNotEmpty     = errors.New("not empty")
 )
 
 // Catalog is what every storage engine provides.
@@ -83,6 +86,18 @@ type Catalog interface {
 	// FindDuplicates returns up to limit present files, with ids above after,
 	// in id order, whose content matches the file at path under spec.
 	FindDuplicates(ctx context.Context, path string, spec DuplicateSpec, after int64, limit int) ([]Duplicate, error)
+	// CreateTree makes an empty tree, named as CheckTreeName requires.
+	CreateTree(ctx context.Context, name string) error
+	// DeleteTree removes the tree. Unless force, one that holds anything
+	// fails with ErrNotEmpty. The entries it showed stay in the catalog.
+	DeleteTree(ctx context.Context, name string, force bool) error
+	// Trees returns every tree, by name.
+	Trees(ctx context.Context) ([]Tree, error)
+	// MakeDir makes a folder at p in tree, a path as SplitTreePath takes it.
+	// Its parent must already be a folder made in the tree, and p must not
+	// exist; with parents, the missing parents are made too, and a folder
+	// already at p is fine.
+	MakeDir(ctx context.Context, tree, p string, parents bool) error
 	Close() error
 }
 

@@ -41,7 +41,7 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 		fmt.Fprintln(stderr, "       uvsh ls -db dsn -missing [-since id] [-all] [-algo name] [-page n] path")
 		fmt.Fprintln(stderr, "\ndup flags: -dups [-algo name] [-enforce-name-matching] [-max-dups n] [-max-external-dups n]")
 		fmt.Fprintln(stderr, "\nList a directory from the catalog, without touching the disk. Without a path,")
-		fmt.Fprintln(stderr, "list the registered roots.")
+		fmt.Fprintln(stderr, "list the registered roots, then the trees.")
 		fmt.Fprintln(stderr, "\nflags:")
 		fs.PrintDefaults()
 	}
@@ -78,6 +78,13 @@ func runLs(ctx context.Context, args []string, stdout, stderr io.Writer) (err er
 		}
 		for _, r := range roots {
 			fmt.Fprintf(stdout, "root\t-\t%s\t%s\n", r.Added.UTC().Format(time.RFC3339), quoteIfNeeded(r.Path))
+		}
+		trees, err := cat.Trees(ctx)
+		if err != nil {
+			return err
+		}
+		for _, t := range trees {
+			fmt.Fprintf(stdout, "tree\t-\t%s\t%s\n", t.Created.UTC().Format(time.RFC3339), quoteIfNeeded(t.Name+":"))
 		}
 		return nil
 	}

@@ -270,5 +270,14 @@ check "hash -full -workers 4 run" 1 " $(run 3 | cut -f6)" changed
 expect "hash -full -workers 4 run: its options" [ "$(run 3 | cut -f5)" = "sha1 full workers=4" ]
 expect "hash -full big run: its dir" [ "$(run 2 | cut -f7)" = big ]
 
+# Trees: made in the catalog only, listed after the roots.
+"$UVSH" tree create -db "sqlite:$db" Events 2>/dev/null || true
+"$UVSH" tree mkdir -db "sqlite:$db" -p Events:/2023/Japan 2>/dev/null || true
+expect "tree mkdir of an existing folder exits 1" exits_1 "$UVSH" tree mkdir -db "sqlite:$db" Events:/2023
+expect "ls lists the tree after the root" [ "$("$UVSH" ls -db "sqlite:$db" 2>/dev/null | cut -f1,4 | tail -n 1)" = "$(printf 'tree\tEvents:')" ]
+expect "tree delete of a tree with folders exits 1" exits_1 "$UVSH" tree delete -db "sqlite:$db" Events
+"$UVSH" tree delete -db "sqlite:$db" -force Events 2>/dev/null || true
+expect "tree delete removes it" [ "$("$UVSH" ls -db "sqlite:$db" 2>/dev/null | cut -f1 | sort -u)" = root ]
+
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed" >&2; exit 1; }
 echo "all checks passed"

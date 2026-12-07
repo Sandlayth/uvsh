@@ -46,7 +46,18 @@ var commands = []command{
 			return runHashList(ctx, args, e.stdout, e.stderr)
 		}},
 	}},
-	{name: "ls", summary: "list a directory, or the roots, from the catalog", run: func(ctx context.Context, args []string, e env) error {
+	{name: "tree", summary: "make virtual trees of the files in the catalog", subs: []command{
+		{name: "create", summary: "create an empty tree", run: func(ctx context.Context, args []string, e env) error {
+			return runTreeCreate(ctx, args, e.stderr)
+		}},
+		{name: "delete", summary: "delete a tree and everything in it", run: func(ctx context.Context, args []string, e env) error {
+			return runTreeDelete(ctx, args, e.stderr)
+		}},
+		{name: "mkdir", summary: "make a folder in a tree", run: func(ctx context.Context, args []string, e env) error {
+			return runTreeMkdir(ctx, args, e.stderr)
+		}},
+	}},
+	{name: "ls", summary: "list a directory, or the roots and trees, from the catalog", run: func(ctx context.Context, args []string, e env) error {
 		return runLs(ctx, args, e.stdout, e.stderr)
 	}},
 	{name: "find", summary: "list the entries of the catalog by content or name", run: func(ctx context.Context, args []string, e env) error {

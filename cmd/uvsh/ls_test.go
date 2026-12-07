@@ -104,12 +104,22 @@ func TestLs(t *testing.T) {
 
 func TestLsRoots(t *testing.T) {
 	root, dsn := scannedTree(t)
+	for _, name := range []string{"my trip", "Events"} {
+		must(t, tree(t, "create", "-db", dsn, name))
+	}
 	got, err := ls(t, "-db", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(got, "root\t-\t") || !strings.HasSuffix(got, "\t"+root+"\n") || strings.Count(got, "\n") != 1 {
-		t.Errorf("stdout = %q, want one root line for %s", got, root)
+	lines := strings.SplitAfter(got, "\n")
+	want := []string{"\t" + root + "\n", "\tEvents:\n", "\tmy trip:\n", ""}
+	if len(lines) != len(want) {
+		t.Fatalf("stdout = %q, want the root, then the trees by name", got)
+	}
+	for i, kind := range []string{"root", "tree", "tree"} {
+		if !strings.HasPrefix(lines[i], kind+"\t-\t") || !strings.HasSuffix(lines[i], want[i]) {
+			t.Errorf("line %d = %q, want a %s line ending in %q", i, lines[i], kind, want[i])
+		}
 	}
 }
 

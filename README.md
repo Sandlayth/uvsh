@@ -30,7 +30,8 @@ you can browse, without moving or modifying a single file.
 | `uvsh scan missing` | What a scan found missing, and whether its content was moved, still has a copy, or is gone. |
 | `uvsh hash run` | Hash the content of scanned files: their first 64 KiB by default, or whole files. Later runs only hash what is new or changed. |
 | `uvsh hash list` | The history of hash runs: what each hashed, how, how long it took and how it ended. |
-| `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots. Symlinks show what they resolve to; `-dups` shows how many copies each file has, and can keep only the files without one. |
+| `uvsh tree create`, `delete`, `mkdir` | Make virtual trees: your own folders, kept in the catalog only, to hold files from any root. |
+| `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots and the trees. Symlinks show what they resolve to; `-dups` shows how many copies each file has, and can keep only the files without one. |
 | `uvsh find` | The entries of the catalog with a given content (by its digest), with the same content as a file, or with a name. |
 | `uvsh version` | Build information. |
 
@@ -158,10 +159,27 @@ running, or the process died).
 
 - `-page n`: runs fetched per catalog query (default 1000).
 
+### `uvsh tree create -db dsn name`, `uvsh tree delete -db dsn [-force] name`
+
+Creates an empty tree, or deletes one. A tree lives in the catalog only:
+deleting it leaves the disks, and what the catalog knows of them, as they
+are. A name has at least two characters, and no `/` or `:`.
+
+- `-force`: delete the tree even if it holds folders or files, with all of
+  them. Without it, only an empty tree is deleted.
+
+### `uvsh tree mkdir -db dsn [-p] tree:/path`
+
+Makes a folder in a tree. A path in a tree is written as the tree's name, a
+colon, then the path below its top: `Events:/2023/Japan`. The parent must
+already exist, and the folder must not.
+
+- `-p`: make the missing parents too, and accept a folder that already exists.
+
 ### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [-R] [-dups [-algo name] [-enforce-name-matching]] [-max-dups n] [-max-external-dups n] [-missing [-since id] [-all]] [path]`
 
 Lists the directory at `path`, in byte order of names. Without a path, lists
-the registered roots. `-R` lists everything below `path`, depth first, in the
+the registered roots, then the trees. `-R` lists everything below `path`, depth first, in the
 format of `scan walk`.
 
 - `-page n`: entries fetched per catalog query (default 1000). Memory is one

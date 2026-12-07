@@ -62,6 +62,10 @@ func Run(t *testing.T, open Opener) {
 		{"FindName", testFindName},
 		{"ListDups", testListDups},
 		{"StatDups", testStatDups},
+
+		{"Trees", testTrees},
+		{"MakeDir", testMakeDir},
+		{"MakeDirParents", testMakeDirParents},
 	} {
 		t.Run(tt.name, func(t *testing.T) { tt.test(t, open) })
 	}
