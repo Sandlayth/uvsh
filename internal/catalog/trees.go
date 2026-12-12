@@ -31,8 +31,8 @@ type TreeCursor struct {
 	ID   int64
 }
 
-// AddStats counts what AddToTree added, what it skipped as already there,
-// and the links it left out.
+// AddStats counts what AddToTree or CopyInTree added, what it skipped as
+// already there, and the links it left out.
 type AddStats struct {
 	Folders, Files, Skipped, Links int
 }

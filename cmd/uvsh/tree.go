@@ -69,3 +69,21 @@ func folderNode(ctx context.Context, cat catalog.Catalog, arg string) (int64, er
 	}
 	return found[0].ID, nil
 }
+
+// nodeToFolder checks the arguments of tree mv and tree cp: the node, as a
+// tree path unless id is set, then the folder.
+func nodeToFolder(args []string, id int64) bool {
+	want := 2
+	if id != 0 {
+		want = 1
+	}
+	if id < 0 || len(args) != want {
+		return false
+	}
+	for _, a := range args {
+		if _, _, ok := treePath(a); !ok {
+			return false
+		}
+	}
+	return true
+}

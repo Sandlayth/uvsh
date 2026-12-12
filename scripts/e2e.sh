@@ -289,11 +289,16 @@ expect "ls in a tree shows the file's disk path" [ "$("$UVSH" ls -db "sqlite:$db
 "$UVSH" tree mv -db "sqlite:$db" Events:/2023/Japan/photos Events:/2024 2>/dev/null || true
 "$UVSH" ls -db "sqlite:$db" -R Events:/2024/photos 2>/dev/null | cut -f1,2,4 >"$DIR/moved.out" || true
 expect "tree mv moves a folder with all it holds" same "$DIR/photos.out" "$DIR/moved.out"
+"$UVSH" tree create -db "sqlite:$db" Albums 2>/dev/null || true
+"$UVSH" tree cp -db "sqlite:$db" Events:/2024/photos Albums: 2>/dev/null || true
+"$UVSH" ls -db "sqlite:$db" -R Albums:/photos 2>/dev/null | cut -f1,2,4 >"$DIR/copied.out" || true
+expect "tree cp copies a folder into another tree" same "$DIR/photos.out" "$DIR/copied.out"
 expect "tree rm of a folder that holds files exits 1" exits_1 "$UVSH" tree rm -db "sqlite:$db" Events:/2024
 "$UVSH" tree rm -db "sqlite:$db" -r Events:/2024 2>/dev/null || true
 expect "tree rm -r removes it" exits_1 "$UVSH" ls -db "sqlite:$db" Events:/2024
 expect "tree delete of a tree with folders exits 1" exits_1 "$UVSH" tree delete -db "sqlite:$db" Events
 "$UVSH" tree delete -db "sqlite:$db" -force Events 2>/dev/null || true
+"$UVSH" tree delete -db "sqlite:$db" -force Albums 2>/dev/null || true
 expect "tree delete removes it" [ "$("$UVSH" ls -db "sqlite:$db" 2>/dev/null | cut -f1 | sort -u)" = root ]
 
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed" >&2; exit 1; }

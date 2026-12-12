@@ -70,6 +70,7 @@ func Run(t *testing.T, open Opener) {
 		{"ListTree", testListTree},
 		{"RemoveFromTree", testRemoveFromTree},
 		{"MoveInTree", testMoveInTree},
+		{"CopyInTree", testCopyInTree},
 	} {
 		t.Run(tt.name, func(t *testing.T) { tt.test(t, open) })
 	}

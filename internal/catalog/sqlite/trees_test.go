@@ -116,6 +116,18 @@ func TestAddToTreePages(t *testing.T) {
 		}
 		return found[0].ID
 	}
+	// Copying reads a page of nodes at a time too.
+	if err := c.CreateTree(ctx, "Albums"); err != nil {
+		t.Fatal(err)
+	}
+	albums, err := c.StatTree(ctx, "Albums", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats, err := c.CopyInTree(ctx, id("data"), albums[0].ID, false); err != nil || stats != (catalog.AddStats{Folders: 2, Files: 8}) {
+		t.Errorf("CopyInTree = %+v, %v; want 2 folders and 8 files", stats, err)
+	}
+
 	if err := c.MoveInTree(ctx, id("again/data"), id("."), true); err != nil {
 		t.Fatal(err)
 	}

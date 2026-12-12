@@ -478,3 +478,79 @@ func testMoveInTree(t *testing.T, open Opener) {
 		"2024/photos/2023": {"file img.jpg 100 /data/photos/2023/img.jpg"},
 	})
 }
+
+// A copy shares the entries of what it copies: one file, in several trees.
+
+func testCopyInTree(t *testing.T, open Opener) {
+	c := open(t)
+	ctx := t.Context()
+	record(t, c, "/data", 1000, sample)
+	must(t, c.CreateTree(ctx, "Events"))
+	must(t, c.CreateTree(ctx, "Albums"))
+	must(t, c.MakeDir(ctx, "Events", "2023/Japan", true))
+	addToTree(t, c, "Events", "2023", "/data/photos", false, catalog.AddStats{Folders: 2, Files: 2})
+	addToTree(t, c, "Events", "2023", "/data/a.txt", false, catalog.AddStats{Files: 1})
+	id := func(tree, p string) int64 { return nodeID(t, c, tree, p) }
+	copyNode := func(node, to int64, merge bool, want catalog.AddStats) {
+		t.Helper()
+		got, err := c.CopyInTree(ctx, node, to, merge)
+		if err != nil || got != want {
+			t.Fatalf("CopyInTree(%d, %d, %v) = %+v, %v; want %+v", node, to, merge, got, err, want)
+		}
+	}
+
+	copyNode(id("Events", "2023"), id("Albums", "."), false, catalog.AddStats{Folders: 4, Files: 3})
+	copyNode(id("Events", "2023/a.txt"), id("Events", "2023/Japan"), false, catalog.AddStats{Files: 1})
+	for _, tt := range []struct {
+		tree, p string
+		want    []string
+	}{
+		{"Albums", ".", []string{"dir 2023 0"}},
+		{"Albums", "2023", []string{"dir Japan 0", "file a.txt 3 /data/a.txt", "dir photos 0"}},
+		{"Albums", "2023/photos", []string{"dir 2023 0", "file z.txt 1 /data/photos/z.txt"}},
+		{"Albums", "2023/photos/2023", []string{"file img.jpg 100 /data/photos/2023/img.jpg"}},
+		{"Events", "2023", []string{"dir Japan 0", "file a.txt 3 /data/a.txt", "dir photos 0"}},
+		{"Events", "2023/Japan", []string{"file a.txt 3 /data/a.txt"}},
+	} {
+		if got := treeLines(t, c, tt.tree, tt.p, 1000); !slices.Equal(got, tt.want) {
+			t.Errorf("ListTree(%s, %s) = %q, want %q", tt.tree, tt.p, got, tt.want)
+		}
+	}
+
+	// The copies are nodes of their own: removing one leaves the other.
+	must(t, c.RemoveFromTree(ctx, id("Albums", "2023/photos"), true))
+	if got := treeLines(t, c, "Events", "2023/photos", 1000); len(got) != 2 {
+		t.Errorf("Events:/2023/photos = %q after removing the copy, want it kept", got)
+	}
+
+	must(t, c.MakeDir(ctx, "Events", "empty", false))
+	must(t, c.MakeDir(ctx, "Albums", "empty", false))
+	for _, tt := range []struct {
+		name     string
+		node, to int64
+		want     error
+	}{
+		{"a folder already there", id("Events", "2023"), id("Albums", "."), catalog.ErrExists},
+		{"an empty folder already there", id("Events", "empty"), id("Albums", "."), catalog.ErrExists},
+		{"a file already there", id("Events", "2023/a.txt"), id("Albums", "2023"), catalog.ErrExists},
+		{"onto itself", id("Events", "2023"), id("Events", "."), catalog.ErrExists},
+		{"into itself", id("Events", "2023"), id("Events", "2023"), catalog.ErrIntoItself},
+		{"below itself", id("Events", "2023"), id("Events", "2023/Japan"), catalog.ErrIntoItself},
+		{"the top", id("Events", "."), id("Albums", "."), catalog.ErrIsTop},
+		{"into a file", id("Events", "2023/Japan"), id("Events", "2023/a.txt"), catalog.ErrNotDir},
+		{"an unknown node", 1 << 40, id("Albums", "."), catalog.ErrNotFound},
+		{"into an unknown node", id("Events", "2023"), 1 << 40, catalog.ErrNotFound},
+	} {
+		if _, err := c.CopyInTree(ctx, tt.node, tt.to, false); !errors.Is(err, tt.want) {
+			t.Errorf("%s: error = %v, want %v", tt.name, err, tt.want)
+		}
+	}
+
+	// Merging brings in what Albums lacks (photos, removed, and Japan's
+	// a.txt, copied in Events since), and skips the rest.
+	copyNode(id("Events", "2023"), id("Albums", "."), true, catalog.AddStats{Folders: 2, Files: 3, Skipped: 1})
+	copyNode(id("Events", "2023"), id("Events", "."), true, catalog.AddStats{Skipped: 4})
+	if got := treeLines(t, c, "Albums", "2023/photos", 1000); len(got) != 2 {
+		t.Errorf("Albums:/2023/photos = %q after merging, want it back", got)
+	}
+}

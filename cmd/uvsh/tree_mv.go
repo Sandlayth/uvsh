@@ -32,16 +32,7 @@ func runTreeMv(ctx context.Context, args []string, stderr io.Writer) (err error)
 		}
 		return errUsage
 	}
-	want := 2
-	if *id != 0 {
-		want = 1
-	}
-	ok := *dsn != "" && *id >= 0 && fs.NArg() == want
-	for _, a := range fs.Args() {
-		_, _, isTree := treePath(a)
-		ok = ok && isTree
-	}
-	if !ok {
+	if *dsn == "" || !nodeToFolder(fs.Args(), *id) {
 		fs.Usage()
 		return errUsage
 	}
@@ -55,7 +46,7 @@ func runTreeMv(ctx context.Context, args []string, stderr io.Writer) (err error)
 	if err != nil {
 		return err
 	}
-	to, err := folderNode(ctx, cat, fs.Arg(want-1))
+	to, err := folderNode(ctx, cat, fs.Arg(fs.NArg()-1))
 	if err != nil {
 		return err
 	}

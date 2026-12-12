@@ -125,6 +125,11 @@ type Catalog interface {
 	// fails with ErrExists, unless merge: a folder is then merged in, and a
 	// file already there is dropped from where it was.
 	MoveInTree(ctx context.Context, id, to int64, merge bool) error
+	// CopyInTree copies the node id, and all a folder holds, into the folder
+	// to, of any tree, under the same name. What is already there fails
+	// with ErrExists, unless merge: as for AddToTree, existing folders are
+	// then reused, and the files already in them skipped.
+	CopyInTree(ctx context.Context, id, to int64, merge bool) (AddStats, error)
 	Close() error
 }
 

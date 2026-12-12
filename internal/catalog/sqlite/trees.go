@@ -162,8 +162,8 @@ func (c *Catalog) AddToTree(ctx context.Context, tree, dir, path string, merge b
 }
 
 // addPage is how many entries of a disk folder AddToTree reads at a time,
-// and how many nodes a merging MoveInTree: each holds one page per level of
-// the folder. Tests make it small.
+// and how many nodes CopyInTree and a merging MoveInTree: each holds one
+// page per level of the folder. Tests make it small.
 var addPage = 1000
 
 // adder copies entries into a tree, in one transaction.
@@ -344,18 +344,8 @@ func (c *Catalog) MoveInTree(ctx context.Context, id, to int64, merge bool) erro
 	case n.parent == to:
 		return nil // already there
 	}
-	if n.entry == 0 {
-		var inside bool
-		if err := tx.QueryRowContext(ctx, `WITH RECURSIVE up(id, parent_id) AS (
-				SELECT id, parent_id FROM nodes WHERE id = ?
-				UNION ALL
-				SELECT p.id, p.parent_id FROM up JOIN nodes p ON p.id = up.parent_id)
-			SELECT EXISTS (SELECT 1 FROM up WHERE id = ?)`, to, id).Scan(&inside); err != nil {
-			return err
-		}
-		if inside {
-			return fmt.Errorf("node %d into %d: %w", id, to, catalog.ErrIntoItself)
-		}
+	if err := notInside(ctx, tx, n, to); err != nil {
+		return err
 	}
 	if err := (mover{ctx: ctx, tx: tx, merge: merge}).move(n, to); err != nil {
 		return err
@@ -409,7 +399,94 @@ func (m mover) move(n treeRow, to int64) error {
 }
 
 func (m mover) children(parent int64) ([]treeRow, error) {
-	rows, err := m.tx.QueryContext(m.ctx, `SELECT `+rowCols+` FROM nodes WHERE parent_id = ? ORDER BY id LIMIT ?`, parent, addPage)
+	return children(m.ctx, m.tx, parent, 0)
+}
+
+func (c *Catalog) CopyInTree(ctx context.Context, id, to int64, merge bool) (catalog.AddStats, error) {
+	tx, err := c.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return catalog.AddStats{}, err
+	}
+	defer tx.Rollback()
+	n, err := nodeByID(ctx, tx, id)
+	if err != nil {
+		return catalog.AddStats{}, err
+	}
+	dest, err := nodeByID(ctx, tx, to)
+	switch {
+	case err != nil:
+		return catalog.AddStats{}, err
+	case n.parent == 0:
+		return catalog.AddStats{}, fmt.Errorf("node %d: %w", id, catalog.ErrIsTop)
+	case dest.entry != 0:
+		return catalog.AddStats{}, fmt.Errorf("node %d: %w", to, catalog.ErrNotDir)
+	}
+	if err := notInside(ctx, tx, n, to); err != nil {
+		return catalog.AddStats{}, err
+	}
+	a := adder{ctx: ctx, tx: tx, merge: merge, now: time.Now().UnixNano()}
+	if err := a.node(to, n); err != nil {
+		return catalog.AddStats{}, err
+	}
+	return a.stats, tx.Commit()
+}
+
+// node copies the node n, and all a folder holds, into the folder parent.
+func (a *adder) node(parent int64, n treeRow) error {
+	at := fmt.Sprintf("node %d into %d", n.id, parent)
+	if n.entry != 0 {
+		return a.file(parent, catalog.Node{Entry: uvsh.Entry{Path: n.name}, ID: n.entry}, at)
+	}
+	id, ok, err := folderChild(a.ctx, a.tx, parent, n.name)
+	switch {
+	case err != nil:
+		return err
+	case ok && !a.merge:
+		return fmt.Errorf("%s: %w", at, catalog.ErrExists)
+	case !ok:
+		if id, err = makeFolder(a.ctx, a.tx, parent, n.name, a.now); err != nil {
+			return err
+		}
+		a.stats.Folders++
+	}
+	for after := int64(0); ; {
+		page, err := children(a.ctx, a.tx, n.id, after)
+		if err != nil {
+			return err
+		}
+		for _, child := range page {
+			if err := a.node(id, child); err != nil {
+				return err
+			}
+		}
+		if len(page) < addPage {
+			return nil
+		}
+		after = page[len(page)-1].id
+	}
+}
+
+// notInside fails when to is n or below it: n would end up inside itself.
+func notInside(ctx context.Context, tx *sql.Tx, n treeRow, to int64) error {
+	var inside bool
+	if err := tx.QueryRowContext(ctx, `WITH RECURSIVE up(id, parent_id) AS (
+			SELECT id, parent_id FROM nodes WHERE id = ?
+			UNION ALL
+			SELECT p.id, p.parent_id FROM up JOIN nodes p ON p.id = up.parent_id)
+		SELECT EXISTS (SELECT 1 FROM up WHERE id = ?)`, to, n.id).Scan(&inside); err != nil {
+		return err
+	}
+	if inside {
+		return fmt.Errorf("node %d into %d: %w", n.id, to, catalog.ErrIntoItself)
+	}
+	return nil
+}
+
+// children reads a page of the nodes in the folder parent, with ids above
+// after, in id order.
+func children(ctx context.Context, tx *sql.Tx, parent, after int64) ([]treeRow, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT `+rowCols+` FROM nodes WHERE parent_id = ? AND id > ? ORDER BY id LIMIT ?`,
+		parent, after, addPage)
 	if err != nil {
 		return nil, err
 	}
