@@ -68,6 +68,8 @@ func Run(t *testing.T, open Opener) {
 		{"MakeDirParents", testMakeDirParents},
 		{"AddToTree", testAddToTree},
 		{"ListTree", testListTree},
+		{"RemoveFromTree", testRemoveFromTree},
+		{"MoveInTree", testMoveInTree},
 	} {
 		t.Run(tt.name, func(t *testing.T) { tt.test(t, open) })
 	}

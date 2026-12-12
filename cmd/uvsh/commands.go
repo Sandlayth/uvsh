@@ -59,6 +59,12 @@ var commands = []command{
 		{name: "add", summary: "add files and folders of the catalog to a tree", run: func(ctx context.Context, args []string, e env) error {
 			return runTreeAdd(ctx, args, e.stderr, e.logger)
 		}},
+		{name: "mv", summary: "move a file or a folder within a tree", run: func(ctx context.Context, args []string, e env) error {
+			return runTreeMv(ctx, args, e.stderr)
+		}},
+		{name: "rm", summary: "remove a file or a folder from a tree", run: func(ctx context.Context, args []string, e env) error {
+			return runTreeRm(ctx, args, e.stderr)
+		}},
 	}},
 	{name: "ls", summary: "list a directory, or the roots and trees, from the catalog", run: func(ctx context.Context, args []string, e env) error {
 		return runLs(ctx, args, e.stdout, e.stderr)

@@ -30,7 +30,7 @@ you can browse, without moving or modifying a single file.
 | `uvsh scan missing` | What a scan found missing, and whether its content was moved, still has a copy, or is gone. |
 | `uvsh hash run` | Hash the content of scanned files: their first 64 KiB by default, or whole files. Later runs only hash what is new or changed. |
 | `uvsh hash list` | The history of hash runs: what each hashed, how, how long it took and how it ended. |
-| `uvsh tree create`, `delete`, `mkdir`, `add` | Make virtual trees: your own folders, kept in the catalog only, holding files from any root. |
+| `uvsh tree create`, `delete`, `mkdir`, `add`, `mv`, `rm` | Make virtual trees: your own folders, kept in the catalog only, holding files from any root. |
 | `uvsh ls` | Browse the catalog: a directory, a whole tree (`-R`), or the registered roots and the trees. Symlinks show what they resolve to; `-dups` shows how many copies each file has, and can keep only the files without one. |
 | `uvsh find` | The entries of the catalog with a given content (by its digest), with the same content as a file, or with a name. |
 | `uvsh version` | Build information. |
@@ -188,6 +188,28 @@ missing. A file or folder already there is refused.
 - `-force`: merge a folder into the one already there, adding only what it
   doesn't hold yet, and skip the files already there. Adding a folder again
   with `-force` brings in what appeared on disk since.
+
+### `uvsh tree mv -db dsn [-force] (tree:/path | -id n) tree:/folder`
+
+Moves a file or a folder, with all it holds, into another folder of the same
+tree. Names never change. A folder of the same name, or the same file,
+already in the destination is refused.
+
+- `-force`: merge a folder into the one of the same name there, and drop a
+  file the destination already holds.
+- `-id n`: the node to move, by its id, as `ls -ids` shows it.
+
+### `uvsh tree rm -db dsn [-r] (tree:/path | -id n)`
+
+Removes a file or an empty folder from a tree. The disks and what the
+catalog knows of them are left as they are.
+
+- `-r`: remove a folder with all it holds.
+- `-id n`: the node to remove, by its id.
+
+A path that names several nodes, files sharing a name or a folder and files,
+is refused for `mv` and `rm`: the candidates are listed as `ls -ids` lists
+them, with each file's hash when the catalog has one, to pick one with `-id`.
 
 ### `uvsh ls -db dsn [-page n] [-after name] [-limit n] [-R] [-ids] [-dups [-algo name] [-enforce-name-matching]] [-max-dups n] [-max-external-dups n] [-missing [-since id] [-all]] [path]`
 

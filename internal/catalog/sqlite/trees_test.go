@@ -101,4 +101,27 @@ func TestAddToTreePages(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("files copied = %q, want %q", got, want)
 	}
+
+	// Merging a second copy onto the first drops it, a page at a time.
+	if err := c.MakeDir(ctx, "Events", "again", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.AddToTree(ctx, "Events", "again", "/data", false); err != nil {
+		t.Fatal(err)
+	}
+	id := func(p string) int64 {
+		found, err := c.StatTree(ctx, "Events", p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found[0].ID
+	}
+	if err := c.MoveInTree(ctx, id("again/data"), id("."), true); err != nil {
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]int{"again": 0, "data": 6, "data/d": 3} {
+		if nodes, err := c.ListTree(ctx, "Events", dir, catalog.TreeCursor{}, 100); err != nil || len(nodes) != want {
+			t.Errorf("after merging: %s holds %d nodes, %v; want %d", dir, len(nodes), err, want)
+		}
+	}
 }

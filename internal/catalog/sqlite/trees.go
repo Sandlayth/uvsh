@@ -161,8 +161,9 @@ func (c *Catalog) AddToTree(ctx context.Context, tree, dir, path string, merge b
 	return a.stats, tx.Commit()
 }
 
-// addPage is how many entries of a disk folder AddToTree reads at a time:
-// it holds one page per level of the folder. Tests make it small.
+// addPage is how many entries of a disk folder AddToTree reads at a time,
+// and how many nodes a merging MoveInTree: each holds one page per level of
+// the folder. Tests make it small.
 var addPage = 1000
 
 // adder copies entries into a tree, in one transaction.
@@ -283,18 +284,167 @@ func (c *Catalog) StatTree(ctx context.Context, tree, p string) ([]catalog.TreeE
 	if err != nil {
 		return nil, err
 	}
-	// The folder first, if there is one: it alone is what p names.
 	found, err := treeNodes(ctx, tx, `SELECT `+nodeCols+` FROM nodes n LEFT JOIN entries e ON e.id = n.entry_id
 		WHERE n.parent_id = ? AND n.name = ? ORDER BY n.entry_id IS NOT NULL, n.id`, parent, names[len(names)-1])
+	if err == nil && len(found) == 0 {
+		return nil, fmt.Errorf("%s:/%s: %w", tree, p, catalog.ErrNotFound)
+	}
+	return found, err
+}
+
+func (c *Catalog) RemoveFromTree(ctx context.Context, id int64, recursive bool) error {
+	tx, err := c.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	n, err := nodeByID(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if n.parent == 0 {
+		return fmt.Errorf("node %d: %w", id, catalog.ErrIsTop)
+	}
+	if !recursive {
+		var empty bool
+		if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM nodes WHERE parent_id = ?)`, id).Scan(&empty); err != nil {
+			return err
+		}
+		if !empty {
+			return fmt.Errorf("node %d: %w", id, catalog.ErrNotEmpty)
+		}
+	}
+	// Its folders' contents go with it: parent_id cascades.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM nodes WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (c *Catalog) MoveInTree(ctx context.Context, id, to int64, merge bool) error {
+	tx, err := c.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	n, err := nodeByID(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	dest, err := nodeByID(ctx, tx, to)
 	switch {
 	case err != nil:
-		return nil, err
-	case len(found) == 0:
-		return nil, fmt.Errorf("%s:/%s: %w", tree, p, catalog.ErrNotFound)
-	case found[0].Kind == uvsh.Dir:
-		return found[:1], nil
+		return err
+	case n.parent == 0:
+		return fmt.Errorf("node %d: %w", id, catalog.ErrIsTop)
+	case dest.entry != 0:
+		return fmt.Errorf("node %d: %w", to, catalog.ErrNotDir)
+	case dest.tree != n.tree:
+		return fmt.Errorf("node %d: %w", to, catalog.ErrOtherTree)
+	case n.parent == to:
+		return nil // already there
 	}
-	return found, nil
+	if n.entry == 0 {
+		var inside bool
+		if err := tx.QueryRowContext(ctx, `WITH RECURSIVE up(id, parent_id) AS (
+				SELECT id, parent_id FROM nodes WHERE id = ?
+				UNION ALL
+				SELECT p.id, p.parent_id FROM up JOIN nodes p ON p.id = up.parent_id)
+			SELECT EXISTS (SELECT 1 FROM up WHERE id = ?)`, to, id).Scan(&inside); err != nil {
+			return err
+		}
+		if inside {
+			return fmt.Errorf("node %d into %d: %w", id, to, catalog.ErrIntoItself)
+		}
+	}
+	if err := (mover{ctx: ctx, tx: tx, merge: merge}).move(n, to); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// mover moves nodes, in one transaction.
+type mover struct {
+	ctx   context.Context
+	tx    *sql.Tx
+	merge bool
+}
+
+// move puts n in the folder to. With merge, a folder of the same name there
+// takes n's contents, a page at a time, and n is then dropped.
+func (m mover) move(n treeRow, to int64) error {
+	var there int64
+	var err error
+	if n.entry == 0 {
+		err = m.tx.QueryRowContext(m.ctx, `SELECT id FROM nodes WHERE parent_id = ? AND name = ? AND entry_id IS NULL`, to, n.name).Scan(&there)
+	} else {
+		err = m.tx.QueryRowContext(m.ctx, `SELECT id FROM nodes WHERE parent_id = ? AND entry_id = ?`, to, n.entry).Scan(&there)
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		_, err := m.tx.ExecContext(m.ctx, `UPDATE nodes SET parent_id = ? WHERE id = ?`, to, n.id)
+		return err
+	case err != nil:
+		return err
+	case !m.merge:
+		return fmt.Errorf("node %d into %d: %w", n.id, to, catalog.ErrExists)
+	}
+	// Each page is moved out, so the next query starts on what is left.
+	for n.entry == 0 {
+		page, err := m.children(n.id)
+		if err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, child := range page {
+			if err := m.move(child, there); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = m.tx.ExecContext(m.ctx, `DELETE FROM nodes WHERE id = ?`, n.id)
+	return err
+}
+
+func (m mover) children(parent int64) ([]treeRow, error) {
+	rows, err := m.tx.QueryContext(m.ctx, `SELECT `+rowCols+` FROM nodes WHERE parent_id = ? ORDER BY id LIMIT ?`, parent, addPage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var page []treeRow
+	for rows.Next() {
+		r, err := scanTreeRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		page = append(page, r)
+	}
+	return page, rows.Err()
+}
+
+// treeRow is a node as stored: parent and entry are 0 when NULL.
+type treeRow struct {
+	id, tree, parent, entry int64
+	name                    string
+}
+
+const rowCols = `id, tree_id, coalesce(parent_id, 0), coalesce(entry_id, 0), name`
+
+func scanTreeRow(r interface{ Scan(...any) error }) (treeRow, error) {
+	var n treeRow
+	err := r.Scan(&n.id, &n.tree, &n.parent, &n.entry, &n.name)
+	return n, err
+}
+
+func nodeByID(ctx context.Context, tx *sql.Tx, id int64) (treeRow, error) {
+	n, err := scanTreeRow(tx.QueryRowContext(ctx, `SELECT `+rowCols+` FROM nodes WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return treeRow{}, fmt.Errorf("node %d: %w", id, catalog.ErrNotFound)
+	}
+	return n, err
 }
 
 func (c *Catalog) ListTree(ctx context.Context, tree, p string, after catalog.TreeCursor, limit int) ([]catalog.TreeEntry, error) {

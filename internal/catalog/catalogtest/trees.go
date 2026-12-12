@@ -288,7 +288,7 @@ func testListTree(t *testing.T, open Opener) {
 	for p, want := range map[string][]string{
 		".":          {"dir . 0"},
 		"2023/Japan": {"dir Japan 0"},
-		"2023/a.txt": {"dir a.txt 0"}, // the folder alone
+		"2023/a.txt": {"dir a.txt 0", "file a.txt 3 /data/a.txt", "file a.txt 5 /other/a.txt"}, // the folder first
 		"2023/b.txt": {"file b.txt 6 /other/b.txt"},
 	} {
 		found, err := c.StatTree(ctx, "Events", p)
@@ -347,4 +347,134 @@ func testListTree(t *testing.T, open Opener) {
 		"file a.txt 3 /data/a.txt missing", "file a.txt 5 /other/a.txt", "dir a.txt 0", "file b.txt 6 /other/b.txt"}; !slices.Equal(got, want) {
 		t.Errorf("after the rescan: 2023 = %q, want %q", got, want)
 	}
+}
+
+// nodeID returns the id of the one node at p in tree.
+func nodeID(t *testing.T, c catalog.Catalog, tree, p string) int64 {
+	t.Helper()
+	found, err := c.StatTree(t.Context(), tree, p)
+	if err != nil || len(found) != 1 {
+		t.Fatalf("StatTree(%s, %s) = %+v, %v; want one node", tree, p, found, err)
+	}
+	return found[0].ID
+}
+
+func testRemoveFromTree(t *testing.T, open Opener) {
+	c := open(t)
+	ctx := t.Context()
+	record(t, c, "/data", 1000, sample)
+	must(t, c.CreateTree(ctx, "Events"))
+	must(t, c.CreateTree(ctx, "Albums"))
+	must(t, c.MakeDir(ctx, "Events", "2023/Japan", true))
+	addToTree(t, c, "Events", "2023", "/data/photos", false, catalog.AddStats{Folders: 2, Files: 2})
+	addToTree(t, c, "Events", "2023", "/data/a.txt", false, catalog.AddStats{Files: 1})
+	addToTree(t, c, "Albums", ".", "/data/a.txt", false, catalog.AddStats{Files: 1})
+
+	must(t, c.RemoveFromTree(ctx, nodeID(t, c, "Events", "2023/a.txt"), false))
+	must(t, c.RemoveFromTree(ctx, nodeID(t, c, "Events", "2023/Japan"), false))
+	photos := nodeID(t, c, "Events", "2023/photos")
+	if err := c.RemoveFromTree(ctx, photos, false); !errors.Is(err, catalog.ErrNotEmpty) {
+		t.Errorf("a folder with files: error = %v, want ErrNotEmpty", err)
+	}
+	must(t, c.RemoveFromTree(ctx, photos, true))
+	if got := treeLines(t, c, "Events", "2023", 1000); len(got) != 0 {
+		t.Errorf("2023 = %q, want it empty", got)
+	}
+	if got := treeLines(t, c, "Albums", ".", 1000); !slices.Equal(got, []string{"file a.txt 3 /data/a.txt"}) {
+		t.Errorf("Albums = %q, want its a.txt kept", got)
+	}
+	if got := listAll(t, c, "/data", 1000); len(got) != 3 {
+		t.Errorf("/data = %q, want the disk's entries kept", got)
+	}
+
+	if err := c.RemoveFromTree(ctx, photos, true); !errors.Is(err, catalog.ErrNotFound) {
+		t.Errorf("removing twice: error = %v, want ErrNotFound", err)
+	}
+	if err := c.RemoveFromTree(ctx, nodeID(t, c, "Events", "."), true); !errors.Is(err, catalog.ErrIsTop) {
+		t.Errorf("the top: error = %v, want ErrIsTop", err)
+	}
+}
+
+func testMoveInTree(t *testing.T, open Opener) {
+	c := open(t)
+	ctx := t.Context()
+	record(t, c, "/data", 1000, sample)
+	record(t, c, "/other", 1000, tree{{"./", 0, t0}, {"a.txt", 5, t0}})
+	must(t, c.CreateTree(ctx, "Events"))
+	must(t, c.CreateTree(ctx, "Albums"))
+	must(t, c.MakeDir(ctx, "Events", "2023/Japan", true))
+	must(t, c.MakeDir(ctx, "Events", "2024", false))
+	addToTree(t, c, "Events", "2023", "/data/photos", false, catalog.AddStats{Folders: 2, Files: 2})
+	addToTree(t, c, "Events", "2023", "/data/a.txt", false, catalog.AddStats{Files: 1})
+	addToTree(t, c, "Events", "2024", "/other/a.txt", false, catalog.AddStats{Files: 1})
+	id := func(p string) int64 { return nodeID(t, c, "Events", p) }
+	lists := func(when string, want map[string][]string) {
+		t.Helper()
+		for p, want := range want {
+			if got := treeLines(t, c, "Events", p, 1000); !slices.Equal(got, want) {
+				t.Errorf("%s: ListTree(Events, %s) = %q, want %q", when, p, got, want)
+			}
+		}
+	}
+
+	// A file joins one of the same name; a folder takes what it holds along.
+	must(t, c.MoveInTree(ctx, id("2023/a.txt"), id("2024"), false))
+	must(t, c.MoveInTree(ctx, id("2023/photos"), id("2023/Japan"), false))
+	must(t, c.MoveInTree(ctx, id("2023/Japan"), id("2023"), false)) // already there
+	// A file of the folder's name is no folder: no clash.
+	addToTree(t, c, "Events", "2023/Japan", "/data/zz.txt", false, catalog.AddStats{Files: 1})
+	must(t, c.MakeDir(ctx, "Events", "zz.txt", false))
+	must(t, c.MoveInTree(ctx, id("zz.txt"), id("2023/Japan"), false))
+	found, err := c.StatTree(ctx, "Events", "2023/Japan/zz.txt")
+	if err != nil || len(found) != 2 || found[0].Source != "" || found[1].Source != "/data/zz.txt" {
+		t.Fatalf("StatTree(2023/Japan/zz.txt) = %+v, %v; want the folder, then the file", found, err)
+	}
+	for _, n := range found {
+		must(t, c.RemoveFromTree(ctx, n.ID, false))
+	}
+	lists("after the moves", map[string][]string{
+		"2023":                   {"dir Japan 0"},
+		"2023/Japan/photos":      {"dir 2023 0", "file z.txt 1 /data/photos/z.txt"},
+		"2023/Japan/photos/2023": {"file img.jpg 100 /data/photos/2023/img.jpg"},
+		"2024":                   {"file a.txt 3 /data/a.txt", "file a.txt 5 /other/a.txt"}, // by id: as added
+	})
+
+	for _, tt := range []struct {
+		name     string
+		node, to int64
+		want     error
+	}{
+		{"into itself", id("2023"), id("2023"), catalog.ErrIntoItself},
+		{"below itself", id("2023"), id("2023/Japan/photos/2023"), catalog.ErrIntoItself},
+		{"the top", id("."), id("2024"), catalog.ErrIsTop},
+		{"into a file", id("2023/Japan"), id("2023/Japan/photos/z.txt"), catalog.ErrNotDir},
+		{"into another tree", id("2024"), nodeID(t, c, "Albums", "."), catalog.ErrOtherTree},
+		{"an unknown node", 1 << 40, id("2024"), catalog.ErrNotFound},
+		{"into an unknown node", id("2024"), 1 << 40, catalog.ErrNotFound},
+	} {
+		if err := c.MoveInTree(ctx, tt.node, tt.to, true); !errors.Is(err, tt.want) {
+			t.Errorf("%s: error = %v, want %v", tt.name, err, tt.want)
+		}
+	}
+
+	// Onto a folder of the same name, or the same file: refused, unless
+	// merging. The file already there stays, the moved one is dropped.
+	must(t, c.MakeDir(ctx, "Events", "2024/photos", false))
+	addToTree(t, c, "Events", "2024/photos", "/data/photos/z.txt", false, catalog.AddStats{Files: 1})
+	addToTree(t, c, "Events", "2023", "/data/a.txt", false, catalog.AddStats{Files: 1})
+	photos, a := id("2023/Japan/photos"), id("2023/a.txt")
+	for _, n := range []int64{photos, a} {
+		if err := c.MoveInTree(ctx, n, id("2024"), false); !errors.Is(err, catalog.ErrExists) {
+			t.Errorf("node %d onto its like: error = %v, want ErrExists", n, err)
+		}
+	}
+	must(t, c.MoveInTree(ctx, photos, id("2024"), true))
+	must(t, c.MoveInTree(ctx, a, id("2024"), true))
+	lists("after merging", map[string][]string{
+		"2023":             {"dir Japan 0"},
+		"2023/Japan":       nil,
+		"2024":             {"file a.txt 3 /data/a.txt", "file a.txt 5 /other/a.txt", "dir photos 0"},
+		"2024/photos":      {"dir 2023 0", "file z.txt 1 /data/photos/z.txt"},
+		"2024/photos/2023": {"file img.jpg 100 /data/photos/2023/img.jpg"},
+	})
 }

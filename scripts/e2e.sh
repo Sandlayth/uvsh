@@ -285,6 +285,13 @@ expect "tree add -force merges it" "$UVSH" tree add -db "sqlite:$db" -force Even
 expect "ls -R of photos lists more than photos itself" [ "$(wc -l <"$DIR/photos.out" | tr -d ' ')" -gt 1 ]
 expect "ls -R of a copied folder matches ls -R on disk" same "$DIR/photos.out" "$DIR/tree-photos.out"
 expect "ls in a tree shows the file's disk path" [ "$("$UVSH" ls -db "sqlite:$db" Events:/2023/Japan/readme-renamed.txt 2>/dev/null | cut -f5,6)" = "$(printf '%s\tpresent' "$real/docs/readme-renamed.txt")" ]
+"$UVSH" tree mkdir -db "sqlite:$db" Events:/2024 2>/dev/null || true
+"$UVSH" tree mv -db "sqlite:$db" Events:/2023/Japan/photos Events:/2024 2>/dev/null || true
+"$UVSH" ls -db "sqlite:$db" -R Events:/2024/photos 2>/dev/null | cut -f1,2,4 >"$DIR/moved.out" || true
+expect "tree mv moves a folder with all it holds" same "$DIR/photos.out" "$DIR/moved.out"
+expect "tree rm of a folder that holds files exits 1" exits_1 "$UVSH" tree rm -db "sqlite:$db" Events:/2024
+"$UVSH" tree rm -db "sqlite:$db" -r Events:/2024 2>/dev/null || true
+expect "tree rm -r removes it" exits_1 "$UVSH" ls -db "sqlite:$db" Events:/2024
 expect "tree delete of a tree with folders exits 1" exits_1 "$UVSH" tree delete -db "sqlite:$db" Events
 "$UVSH" tree delete -db "sqlite:$db" -force Events 2>/dev/null || true
 expect "tree delete removes it" [ "$("$UVSH" ls -db "sqlite:$db" 2>/dev/null | cut -f1 | sort -u)" = root ]

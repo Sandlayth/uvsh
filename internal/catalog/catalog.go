@@ -23,6 +23,9 @@ var (
 	ErrInvalidName  = errors.New("invalid name")
 	ErrNotEmpty     = errors.New("not empty")
 	ErrIsLink       = errors.New("is a symlink")
+	ErrIsTop        = errors.New("is a tree's top folder")
+	ErrOtherTree    = errors.New("in another tree")
+	ErrIntoItself   = errors.New("would go inside itself")
 )
 
 // Catalog is what every storage engine provides.
@@ -105,14 +108,23 @@ type Catalog interface {
 	// skipped. What is already there fails with ErrExists, unless merge:
 	// existing folders are then reused, and the files already in them skipped.
 	AddToTree(ctx context.Context, tree, dir, path string, merge bool) (AddStats, error)
-	// StatTree returns what is at p in tree: the folder named so, or else
-	// every file named so, in id order. Their Path is their name, or "." for
-	// the top.
+	// StatTree returns every node at p in tree: the folder of that name
+	// first, if there is one, then the files of that name in id order. Their
+	// Path is their name, or "." for the top.
 	StatTree(ctx context.Context, tree, p string) ([]TreeEntry, error)
 	// ListTree returns up to limit nodes of the folder at p in tree that
 	// sort after after, by name then id. Files whose entry went missing are
 	// listed too.
 	ListTree(ctx context.Context, tree, p string, after TreeCursor, limit int) ([]TreeEntry, error)
+	// RemoveFromTree removes the node id from its tree. A folder that holds
+	// anything fails with ErrNotEmpty, unless recursive: then all it holds
+	// goes too. Disks and entries are left as they are.
+	RemoveFromTree(ctx context.Context, id int64, recursive bool) error
+	// MoveInTree puts the node id in the folder to, of the same tree, under
+	// the same name. A folder of that name, or the same file, already there
+	// fails with ErrExists, unless merge: a folder is then merged in, and a
+	// file already there is dropped from where it was.
+	MoveInTree(ctx context.Context, id, to int64, merge bool) error
 	Close() error
 }
 
