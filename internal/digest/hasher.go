@@ -64,9 +64,9 @@ func New(algo string, partialSize int64, full bool, bufSize int) (*Hasher, error
 // file is still a regular file of the given size and mtime, as last scanned.
 func (h *Hasher) File(ctx context.Context, root *os.Root, name string, size int64, mtime time.Time) ([]byte, error) {
 	// O_NONBLOCK: opening a fifo would otherwise wait for a writer.
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|noatime, 0)
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|largefile|noatime, 0)
 	if errors.Is(err, syscall.EPERM) && noatime != 0 {
-		f, err = root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0) // only owners may skip atime
+		f, err = root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|largefile, 0) // only owners may skip atime
 	}
 	if err != nil {
 		return nil, err

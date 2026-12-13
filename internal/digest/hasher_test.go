@@ -184,3 +184,30 @@ func TestSize(t *testing.T) {
 		}
 	}
 }
+
+// A file past 2 GiB must open on 32-bit systems too: os.Root's openat
+// doesn't add O_LARGEFILE there, and the kernel then refuses with EOVERFLOW.
+func TestLargeFile(t *testing.T) {
+	r, dir := setup(t, nil)
+	f, err := os.Create(filepath.Join(dir, "big"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sparse: it takes no space, and its first bytes read as zeros.
+	if err := f.Truncate(3 << 30); err != nil {
+		f.Close()
+		t.Skipf("no sparse file here: %v", err)
+	}
+	f.Close()
+	h, err := New("sha1", partialSize, false, 4096)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := hashFile(t, h, r, "big")
+	if err != nil {
+		t.Fatalf("hashing a 3 GiB file: %v", err)
+	}
+	if want := sha1.Sum(make([]byte, partialSize)); !bytes.Equal(got, want[:]) {
+		t.Errorf("digest = %x, want %x", got, want)
+	}
+}
